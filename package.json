@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.js",
+    "package:store": "node scripts/store-package.js",
     "test": "node --test"
   },
   "dependencies": {
