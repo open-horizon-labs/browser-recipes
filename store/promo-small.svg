@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="280" viewBox="0 0 440 280">
+  <!-- Small promo tile: brand mark over an abstract browser window. No text, per store guidance. -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a5ad1"/>
+      <stop offset="1" stop-color="#0b2f66"/>
+    </linearGradient>
+  </defs>
+  <rect width="440" height="280" fill="url(#bg)"/>
+  <!-- Browser window -->
+  <rect x="58" y="52" width="250" height="176" rx="14" fill="#e7effa"/>
+  <path d="M58 66a14 14 0 0 1 14-14h222a14 14 0 0 1 14 14v18H58z" fill="#c9d7e7"/>
+  <circle cx="78" cy="68" r="5" fill="#0748ad"/><circle cx="96" cy="68" r="5" fill="#0748ad" opacity=".55"/><circle cx="114" cy="68" r="5" fill="#0748ad" opacity=".3"/>
+  <rect x="80" y="104" width="150" height="12" rx="6" fill="#9fb6d3"/>
+  <rect x="80" y="130" width="190" height="12" rx="6" fill="#9fb6d3"/>
+  <rect x="80" y="156" width="170" height="12" rx="6" fill="#9fb6d3"/>
+  <rect x="80" y="182" width="120" height="12" rx="6" fill="#9fb6d3"/>
+  <!-- Recipe card with run badge, from the extension icon -->
+  <g transform="translate(250 62)">
+    <rect width="110" height="146" rx="14" fill="#fff"/>
+    <path d="M24 38h62M24 64h62M24 90h38" stroke="#0748ad" stroke-width="12" stroke-linecap="round" fill="none"/>
+    <circle cx="104" cy="140" r="36" fill="#103564" stroke="#fff" stroke-width="8"/>
+    <path d="M93 121v38l30-19z" fill="#fff"/>
+  </g>
+</svg>

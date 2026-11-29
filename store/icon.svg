@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <!-- Store icon: 96x96 artwork centered with 16 px of transparent padding. -->
+  <rect x="16" y="16" width="96" height="96" rx="22" fill="#0748ad"/>
+  <rect x="38" y="29" width="50" height="66" rx="7" fill="#fff"/>
+  <path d="M48 46h30M48 58h30M48 70h18" stroke="#0748ad" stroke-width="6" stroke-linecap="round" fill="none"/>
+  <circle cx="86" cy="86" r="17" fill="#103564" stroke="#fff" stroke-width="4"/>
+  <path d="M81 77.5v17l14-8.5z" fill="#fff"/>
+</svg>

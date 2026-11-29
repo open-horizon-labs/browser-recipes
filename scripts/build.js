@@ -16,6 +16,8 @@ await Promise.all(
   )
 );
 
+await cp('extension/icons', 'dist/icons', { recursive: true });
+
 await Promise.all(['standard_fonts', 'cmaps'].map(
   directory => cp(`node_modules/pdfjs-dist/${directory}`, `dist/${directory}`, { recursive: true })
 ));

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <!-- Toolbar sizes (16, 32): full bleed and no run badge. Shapes sit on even
+       coordinates so they land on whole pixels at 16 px. -->
+  <rect width="32" height="32" rx="7" fill="#0748ad"/>
+  <rect x="6" y="4" width="20" height="24" rx="3" fill="#fff"/>
+  <rect x="10" y="10" width="12" height="2" fill="#0748ad"/>
+  <rect x="10" y="14" width="12" height="2" fill="#0748ad"/>
+  <rect x="10" y="18" width="8" height="2" fill="#0748ad"/>
+</svg>
