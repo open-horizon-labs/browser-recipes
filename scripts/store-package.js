@@ -16,8 +16,8 @@ export function pngSize(bytes) {
   return { width: view.getUint32(16), height: view.getUint32(20) };
 }
 
-// Returns a list of problems. readIcon(path) resolves to the icon's bytes or null when missing.
-export async function storeProblems(manifest, readIcon) {
+// Returns a list of problems. readFile(path) resolves to a packaged file's bytes, or null when missing.
+export async function storeProblems(manifest, readFile) {
   const problems = [];
   if (manifest.manifest_version !== 3) problems.push('manifest_version must be 3');
   if ('key' in manifest) problems.push('Remove "key": the Chrome Web Store assigns the extension ID');
@@ -31,11 +31,17 @@ export async function storeProblems(manifest, readIcon) {
   if (!icon) {
     problems.push('Add icons["128"]: the store requires a 128x128 PNG icon in the package');
   } else {
-    const bytes = await readIcon(icon);
+    const bytes = await readFile(icon);
     const size = bytes && pngSize(bytes);
     if (!bytes) problems.push(`Icon ${icon} is missing from the package`);
     else if (!size) problems.push(`Icon ${icon} is not a PNG`);
     else if (size.width !== 128 || size.height !== 128) problems.push(`Icon ${icon} is ${size.width}x${size.height}, expected 128x128`);
+  }
+  // Settings offers the reviewed recipes from included.json without a network request or file import.
+  const included = await readFile('included.json');
+  if (!included) problems.push('included.json is missing: Settings would not offer the included recipes');
+  else {
+    try { JSON.parse(new TextDecoder().decode(included)); } catch { problems.push('included.json is not valid JSON'); }
   }
   return problems;
 }

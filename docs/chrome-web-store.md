@@ -31,7 +31,7 @@ npm run build
 npm run package:store
 ```
 
-`package:store` checks `dist/` against the store's upload rules and writes `release/browser-recipes-<version>-chrome-web-store.zip` with `manifest.json` at the root. It refuses to write the ZIP while a problem remains. **Right now it stops because the manifest has no 128x128 icon.** The ZIP is only for uploading to the dashboard. Don't give it to users as an install.
+`package:store` checks `dist/` against the store's upload rules, checks that `included.json` is packaged so Settings can offer the reviewed included recipes, and writes `release/browser-recipes-<version>-chrome-web-store.zip` with `manifest.json` at the root. It refuses to write the ZIP while a problem remains. **Right now it stops because the manifest has no 128x128 icon.** The ZIP is only for uploading to the dashboard. Don't give it to users as an install.
 
 ## Draft listing text (for the publisher to review)
 
