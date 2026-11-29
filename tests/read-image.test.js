@@ -31,8 +31,12 @@ class Node {
   }
 }
 
+// Mirrors a Google Photos grid tile: the photo layer plus two selection-shade gradients.
+const shade = 'linear-gradient(color(srgb 0 0 0 / 0.38), rgba(0, 0, 0, 0) 56px, rgba(0, 0, 0, 0))';
 const tile = (id, { href = `.${album}/photo/${id}`, background = `url("${thumbnail(id)}")`, ...rest } = {}) =>
-  new Node({ tag: 'a', href, label: 'Photo - Portrait - Nov 28, 2026, 2:16:25 PM', children: [new Node({ background })], ...rest });
+  new Node({ tag: 'a', href, label: 'Photo - Portrait - Nov 28, 2026, 2:16:25 PM', children: [
+    new Node({ background, children: [new Node({ background: shade }), new Node({ background: shade })] }),
+  ], ...rest });
 
 function page(t, { tiles, fetchImage, path = album } = {}) {
   const location = { origin, pathname: path, href: origin + path };
@@ -123,8 +127,9 @@ test('requires exactly one rendered image inside the link', async t => {
   const twoImages = tile('P1', { children: [new Node({ background: `url("${thumbnail('A')}")` }), new Node({ background: `url("${thumbnail('B')}")` })] });
   const layered = tile('P2', { background: `url("${thumbnail('A')}"), url("${thumbnail('B')}")` });
   const placeholder = tile('P3', { background: 'none' });
-  const { fetches } = page(t, { tiles: [twoImages, layered, placeholder] });
-  for (const id of ['P1', 'P2', 'P3']) assert.deepEqual(await read(photo(id)), { ok: false, code: 'IMAGE_UNAVAILABLE' });
+  const gradientOnly = tile('P4', { background: shade });
+  const { fetches } = page(t, { tiles: [twoImages, layered, placeholder, gradientOnly] });
+  for (const id of ['P1', 'P2', 'P3', 'P4']) assert.deepEqual(await read(photo(id)), { ok: false, code: 'IMAGE_UNAVAILABLE' });
   assert.equal(fetches.length, 0);
 });
 

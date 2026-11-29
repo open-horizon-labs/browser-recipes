@@ -142,11 +142,10 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
           const src = node.currentSrc || node.src;
           if (src) sources.add(src);
         }
-        const background = getComputedStyle(node).backgroundImage;
-        if (!background || background === 'none') continue;
-        const layer = /^url\("([^"]+)"\)$/.exec(background);
-        if (!layer) return fail('IMAGE_UNAVAILABLE');
-        sources.add(layer[1]);
+        // Gradient overlays are not image sources. A node may contribute at most one URL layer.
+        const layers = [...(getComputedStyle(node).backgroundImage || '').matchAll(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|([^\s"'()]+))\s*\)/g)];
+        if (layers.length > 1) return fail('IMAGE_UNAVAILABLE');
+        if (layers.length === 1) sources.add(layers[0][1] ?? layers[0][2]);
       }
       if (sources.size !== 1) return fail('IMAGE_UNAVAILABLE');
       let source;
