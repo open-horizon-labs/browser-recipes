@@ -67,6 +67,12 @@ Set `size` (256–4096) to request an image bounded by that many pixels on each 
 
 The page fetches the image with its own cookies, rejects redirects and non-image responses, and limits the image to 8 MiB. The output is `{kind:"file",name,mimeType,base64,width,height}`. The image URL is not returned. A missing link fails with `TARGET_UNAVAILABLE`, a duplicate with `AMBIGUOUS_TARGET`, and a link outside the current page with `PATH_NOT_ALLOWED`. An image from an undeclared origin fails with `MEDIA_NOT_ALLOWED`. No single rendered image, or a failed or non-image download, fails with `IMAGE_UNAVAILABLE`. `readImage` counts as reading documents and attachments in site settings.
 
+## Included recipes
+
+`extension/included.json` lists reviewed catalog definitions that ship with the extension. Settings shows them under **Community catalog** before any network request, marked **Included**. Nothing is installed or granted until the user chooses **Install**, then grants the site under **Site access**. When the community catalog loads, an included adapter replaces the community copy with the same ID, because the included copy is known to run on this extension version. `catalog.json`, the set of always-installed definitions, stays empty.
+
+Copy definitions into `included.json` only from a reviewed catalog commit, for example with `node scripts/pack.mjs --adapters-only` in the catalog checkout, and keep them free of account, album or document identifiers. `tests/included.test.js` checks the file. An extension update can change `included.json`; installed copies change only when the user chooses **Update**.
+
 ## Repair a failed recipe
 
 Keep the CLI error and the catalog commit you ran. With developer tools enabled, `dev.failures` lists recent failures. Find the reported step in the recipe, inspect its target with `dev.inspect`, and test the change with `dev.test`. Save the corrected recipe in the adapter’s `recipes/` directory. If you changed a shared selector, rerun every recipe that uses it.

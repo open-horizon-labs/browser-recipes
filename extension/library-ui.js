@@ -3,6 +3,7 @@ import {communityBrowser} from './community.js';
 import {bundled} from './settings.js';
 import {combined, localDefinitions, mergeDefinitions, removeDefinition, updateDefinitions} from './library.js';
 import {originPattern, recipeContract, validateCatalog} from './schema.js';
+import {hasOrigin} from './access.js';
 import {operationOrigins} from './scope.js';
 import {unpackCatalog, roleAdapters} from './workflow.js';
 
@@ -203,6 +204,14 @@ export async function initializeLibrary(refreshSettings) {
     }
     if (!all.workflows.length) workflows.append(element('p','No workflows installed.'));
   }
+  // Installing never grants a site. Point to the separate Site access approval instead.
+  async function accessHint(selection) {
+    const needed = [];
+    for (const origin of new Set(selection.adapters.flatMap(operationOrigins))) {
+      if (!await hasOrigin(chrome, origin)) needed.push(origin);
+    }
+    return needed.length ? 'Next, grant access to ' + needed.join(' and ') + ' under Site access.' : '';
+  }
   function offerSetup(workflows, anchor) {
     byId('continue-workflow')?.remove();
     if (workflows.length !== 1) return;
@@ -215,7 +224,7 @@ export async function initializeLibrary(refreshSettings) {
     await commit(before => mergeDefinitions(before,selection));
     offerSetup(selection.workflows,byId('community-status'));
     if (raw) review();
-  }, () => local);
+  }, () => local, {afterInstall: accessHint});
   owner.onchange = review;
   file.onchange = async () => {
     byId('continue-workflow')?.remove();
