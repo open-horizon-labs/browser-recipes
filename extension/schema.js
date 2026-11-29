@@ -14,7 +14,9 @@ const fields = {
   assertValues: ['selector', 'input'],
   attach: ['selector', 'input'],
   readAttachment: ['selector', 'as', 'allowedPathPrefix'],
+  readImage: ['selector', 'as', 'size'],
 };
+const imageSizings = ['google-fife'];
 
 export class RecipeError extends Error {
   constructor(code, message, details = {}) {
@@ -125,7 +127,8 @@ export function validateRecipe(recipe, adapter) {
         const parameter = Object.hasOwn(match, 'input');
         expect(literal !== parameter && (literal ? string(match.text, 1024)
           : id(match.input) && inputs[match.input]?.type === 'string'), location);
-        expect(match.attribute === undefined || ['aria-label', 'label'].includes(match.attribute), location);
+        expect(match.attribute === undefined || ['aria-label', 'label'].includes(match.attribute) ||
+          (match.attribute === 'href' && step.op === 'readImage'), location);
         expect(match.within === undefined || (match.attribute === undefined && string(match.within, 512)), location);
       }
     }
@@ -160,6 +163,13 @@ export function validateRecipe(recipe, adapter) {
       if (step.text !== undefined) expect(string(step.text, 160), location);
     }
     if (step.op === 'readAttachment') expect(documentPaths.includes(step.allowedPathPrefix), location);
+    if (step.op === 'readImage') {
+      // The caller names one exact link; text, labels and positions never select the image.
+      expect(adapter.media !== undefined && !adapter.frame && step.match?.input !== undefined &&
+        step.match.attribute === 'href', location);
+      expect(step.size === undefined || (Number.isInteger(step.size) && step.size >= 256 && step.size <= 4096 &&
+        adapter.media.sizing !== undefined), location);
+    }
     if (step.op === 'assert') {
       if (step.text !== undefined) expect(string(step.text, 1024), location);
       if (step.attribute !== undefined || step.input !== undefined) {
@@ -188,7 +198,7 @@ export function validateCatalog(catalog) {
   expect(Array.isArray(catalog) && catalog.length <= 64, 'adapter catalog');
   const adapters = new Set();
   for (const adapter of catalog) {
-    shape(adapter, ['id', 'title', 'origin', 'recipes', 'targets', 'documentPaths', 'paths', 'frame', 'identity', 'backgroundOnly', 'auth'], 'adapter');
+    shape(adapter, ['id', 'title', 'origin', 'recipes', 'targets', 'documentPaths', 'paths', 'frame', 'identity', 'backgroundOnly', 'auth', 'media'], 'adapter');
     expect(id(adapter.id) && !adapters.has(adapter.id) && string(adapter.title) &&
       typeof adapter.origin === 'string' && originOf(adapter.origin) === adapter.origin, 'adapter identity or origin');
     adapters.add(adapter.id);
@@ -220,6 +230,14 @@ export function validateCatalog(catalog) {
         expect(string(adapter.identity.reveal.trigger,512) && string(adapter.identity.reveal.panel,512),'account panel selectors');
       }
       expect(string(adapter.identity.selector,512) && [undefined,'aria-label','title'].includes(adapter.identity.attribute),'adapter account check');
+    }
+    if (adapter.media !== undefined) {
+      shape(adapter.media, ['origins', 'sizing'], 'adapter media');
+      expect(Array.isArray(adapter.media.origins) && adapter.media.origins.length > 0 && adapter.media.origins.length <= 8 &&
+        new Set(adapter.media.origins).size === adapter.media.origins.length &&
+        adapter.media.origins.every(origin => typeof origin === 'string' && origin.startsWith('https://') &&
+          originOf(origin) === origin && !origin.includes('*')) &&
+        (adapter.media.sizing === undefined || imageSizings.includes(adapter.media.sizing)), 'adapter media');
     }
     expect(adapter.backgroundOnly === undefined || typeof adapter.backgroundOnly === 'boolean', 'adapter background mode');
     if (Object.hasOwn(adapter, 'targets')) {

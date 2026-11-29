@@ -31,6 +31,7 @@ A recipe contains an `id`, `title`, ordered `steps` and optionally `inputs`. Ide
 | `click` | `target` | Click an enabled element. This can submit a transaction. |
 | `document` | `target`, `as` | Extract the selected page region as Markdown. The current path must be within the adapter's `documentPaths`. |
 | `readAttachment` | `target`, `allowedPathPrefix`, `as` | Fetch the target link in the tab's session. The prefix must appear in `documentPaths`. |
+| `readImage` | `target`, `match` with `input` and `"attribute":"href"`, `as`, optional `size` | Fetch the image rendered for one exact link, in the tab's session. The adapter must declare `media`. See [Images](#images). |
 | `attach` | `target`, `input` | Set a file input from a JSON object with `name`, `mimeType` and `base64` (up to 384 KiB of input bytes). |
 
 A step that takes `target` can instead supply a CSS `selector` directly. Every step resolves its selector inside the adapter’s scoped document. A missing or ambiguous single-element target stops the run. Most operations require a visible element. After a write, read back the saved value to check that the app accepted it.
@@ -51,6 +52,20 @@ while its tab is active.
 ## Attachments
 
 Declare a directory with a trailing slash, as in `"documentPaths":["/files/"]`. An entry such as `/download.do` grants that exact endpoint and accepts query parameters. The extension rejects redirects and limits downloads to 8 MiB. It converts text PDFs, DOCX, XLSX and PPTX locally and returns `{kind:"markdown",name,markdown}` when text is available. For an image, scan, or file it cannot convert, it returns `{kind:"file",name,mimeType,base64}`. The caller decides whether to send the file to a model.
+
+## Images
+
+`readImage` returns the image a page renders for one link the caller names, without opening the link. The adapter declares where images may come from:
+
+```json
+"media": { "origins": ["https://images.example.com"], "sizing": "google-fife" }
+```
+
+The step needs `"match": {"input": "item-url", "attribute": "href"}`. The input must equal the link's absolute URL exactly, as `readList` returns it in `attributes.href`. The link must point to a path below the current page, so a link to another album or folder never matches. Inside the link, the page must render exactly one image, as an `img` or a single CSS background image, from an HTTPS origin in `media.origins`.
+
+Set `size` (256–4096) to request an image bounded by that many pixels on each side. Sizing rewrites the image URL, so the adapter must declare a supported `sizing` scheme. `google-fife` replaces the options after `=` in the last path segment with `=wSIZE-hSIZE-no`. Without `size`, the runtime fetches the rendered URL unchanged.
+
+The page fetches the image with its own cookies, rejects redirects and non-image responses, and limits the image to 8 MiB. The output is `{kind:"file",name,mimeType,base64,width,height}`. The image URL is not returned. A missing link fails with `TARGET_UNAVAILABLE`, a duplicate with `AMBIGUOUS_TARGET`, and a link outside the current page with `PATH_NOT_ALLOWED`. An image from an undeclared origin fails with `MEDIA_NOT_ALLOWED`. No single rendered image, or a failed or non-image download, fails with `IMAGE_UNAVAILABLE`. `readImage` counts as reading documents and attachments in site settings.
 
 ## Repair a failed recipe
 

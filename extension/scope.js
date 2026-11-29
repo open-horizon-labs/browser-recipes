@@ -7,7 +7,7 @@ export function canReadActiveTab(adapter, recipe, tab) {
   if (!recipe || !tab.url || adapter.identity?.reveal || adapter.frame ||
       recipe.effect === 'write' || recipe.calendarRange) return false;
   return recipe.steps.every(step =>
-    ['assert','assertValue','assertValues','read','readValue','readList'].includes(step.op) ||
+    ['assert','assertValue','assertValues','read','readValue','readList','readImage'].includes(step.op) ||
     (step.op === 'navigate' && !step.under && !step.query &&
       new URL(step.path,adapter.origin).href === tab.url));
 }
@@ -90,7 +90,7 @@ export function operationKey(origin,operation) {
 export async function assertSiteOperation(browser,adapter,op) {
   const group = op === 'navigate' ? 'navigate'
     : ['click','fill','attach'].includes(op) ? 'write'
-    : ['readAttachment','document'].includes(op) ? 'documents' : 'read';
+    : ['readAttachment','readImage','document'].includes(op) ? 'documents' : 'read';
   for (const origin of operationOrigins(adapter)) {
     const key = operationKey(origin,group);
     if ((await browser.storage.local.get(key))[key] === false) {
