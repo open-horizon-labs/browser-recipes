@@ -4,9 +4,11 @@ See which meetings on your Outlook work calendar are missing from Google Calenda
 
 ## Install the extension once
 
-You need Git, Node.js 22.13 or later, npm, and a Chromium-based desktop browser that allows unpacked extensions. The calendar comparison includes a model step. To send it from the extension, set up the ChatGPT helper and sign in with ChatGPT. You can also take the reviewed prompt to your desktop chat and paste the reply back. [ChatGPT setup](chatgpt-agent.md) Chrome remote debugging can stay disabled.
+Use a Chromium-based desktop browser that allows unpacked extensions. The calendar comparison includes a model step. To send it from the extension, set up the ChatGPT helper and sign in with ChatGPT. You can also take the reviewed prompt to your desktop chat and paste the reply back. [ChatGPT setup](chatgpt-agent.md) Chrome remote debugging can stay disabled.
 
-Open a terminal in a directory where you can keep the extension. These commands use a POSIX shell (on Windows, use Git Bash).
+Download the **browser-recipes-chromium** artifact from a successful [Desktop CLI build](https://github.com/open-horizon-labs/browser-recipes/actions/workflows/cli.yml) and extract it into a permanent folder. The folder should contain `manifest.json` and `background.js` together. GitHub requires sign-in for workflow artifact downloads.
+
+To build from source instead, use Git, Node.js 22.13 or later, and npm. In a POSIX shell (Git Bash on Windows), run the following commands.
 
 ```sh
 git clone https://github.com/open-horizon-labs/browser-recipes
@@ -18,8 +20,8 @@ npm run build
 The build creates the extension in `dist`.
 
 1. In the browser profile where you use Outlook and Google Calendar, open `chrome://extensions`.
-2. Turn on **Developer mode**, choose **Load unpacked**, and select the **dist** folder inside **browser-recipes**. You should see a **Browser Recipes** extension card.
-3. Keep the checkout where it is. Pin **Browser Recipes** in the browser’s Extensions menu so you can open the runner from the toolbar.
+2. Turn on **Developer mode**, choose **Load unpacked**, and select the extracted folder (or **dist** for a source build). You should see a **Browser Recipes** extension card.
+3. Keep the selected folder in place. Pin **Browser Recipes** in the browser’s Extensions menu so you can open the runner from the toolbar.
 
 Open **Browser Recipes** from a site you have allowed. The panel lists recipes for that tab. Click a recipe to run it or enter its required inputs. Choose **All apps** to browse your full library. For optional inputs such as a date range, open **Set up a run**.
 
