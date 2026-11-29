@@ -4,28 +4,17 @@ See which meetings on your Outlook work calendar are missing from Google Calenda
 
 ## Install the extension once
 
-Use a Chromium-based desktop browser that allows unpacked extensions. The calendar comparison includes a model step. To send it from the extension, set up the ChatGPT helper and sign in with ChatGPT. You can also take the reviewed prompt to your desktop chat and paste the reply back. [ChatGPT setup](chatgpt-agent.md) Chrome remote debugging can stay disabled.
+> **Not available yet.** Browser Recipes will be installed from the Chrome Web Store, and it isn't published there yet. There is no install link until it is. [Release status](chrome-web-store.md) Contributors can load a development build. [Contributor setup](../CONTRIBUTING.md#load-a-development-build)
 
-Open the [Desktop CLI builds of `main`](https://github.com/open-horizon-labs/browser-recipes/actions/workflows/cli.yml?query=branch%3Amain+event%3Apush+is%3Asuccess), select the latest run, and download the **browser-recipes-chromium** artifact. Only pushes to `main` publish this artifact. A `v*` tag build publishes it as `browser-recipes-chromium-<tag>`. Pull request builds publish nothing. Extract it into a permanent folder. The folder should contain `manifest.json` and `background.js` together. GitHub requires sign-in to download workflow artifacts and deletes them after 90 days. If the latest artifact has expired, build from source.
+Once the listing is published:
 
-To build from source instead, use Git, Node.js 22.13 or later, and npm. In a POSIX shell (Git Bash on Windows), run the following commands.
+1. In Chrome, or another Chromium browser that installs from the Chrome Web Store, open the profile where you use Outlook and Google Calendar. Open the Browser Recipes store page and choose **Add to Chrome**.
+2. Review the permissions Chrome shows and confirm. The extension starts with no site access. You grant each site later, from Settings.
+3. Pin **Browser Recipes** in the browser’s Extensions menu so you can open the runner from the toolbar. Chrome keeps it updated.
 
-```sh
-git clone https://github.com/open-horizon-labs/browser-recipes
-cd browser-recipes
-npm ci
-npm run build
-```
+The calendar comparison includes a model step. To send it from the extension, set up the ChatGPT helper and sign in with ChatGPT. You can also take the reviewed prompt to your desktop chat and paste the reply back. [ChatGPT setup](chatgpt-agent.md) Chrome remote debugging can stay disabled.
 
-The build creates the extension in `dist`.
-
-1. In the browser profile where you use Outlook and Google Calendar, open `chrome://extensions`.
-2. Turn on **Developer mode**, choose **Load unpacked**, and select the extracted folder (or **dist** for a source build). You should see a **Browser Recipes** extension card.
-3. Keep the selected folder in place. Pin **Browser Recipes** in the browser’s Extensions menu so you can open the runner from the toolbar.
-
-To update, delete the contents of the same folder and extract the newer artifact into it, or run `git pull`, `npm ci`, and `npm run build` in a source checkout. Then choose the reload button on the **Browser Recipes** card in `chrome://extensions`. The browser derives an unpacked extension’s ID from its folder. Reusing the folder keeps your library, site access, and helper registrations. A different folder gets a new ID, so you would need to set it up again.
-
-The optional terminal CLI and ChatGPT helper run from a source checkout even if you installed the artifact. For those, clone the repository with `git clone https://github.com/open-horizon-labs/browser-recipes` and follow [CLI setup](../bridge/README.md#connect-a-browser) or [ChatGPT setup](chatgpt-agent.md) from that folder. You don’t need to build it. Register the helpers with the ID of the extension you loaded.
+The optional terminal CLI and ChatGPT helper still install from a source checkout with Python. For those, follow [CLI setup](../bridge/README.md#connect-a-browser) or [ChatGPT setup](chatgpt-agent.md). Register the helpers with the ID shown on the extension's card in `chrome://extensions`.
 
 Open **Browser Recipes** from a site you have allowed. The panel lists recipes for that tab. Click a recipe to run it or enter its required inputs. Choose **All apps** to browse your full library. For optional inputs such as a date range, open **Set up a run**.
 
