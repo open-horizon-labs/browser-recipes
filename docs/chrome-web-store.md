@@ -17,7 +17,7 @@ An agent or contributor can't do these steps. They need the publisher's own Goog
 3. **Complete any trader declaration the dashboard asks for**, for distribution in the EU.
 4. **Provide the listing assets.** You need a 128x128 PNG icon (artwork 96x96 with 16 px of transparent padding) and at least one screenshot at 1280x800 or 640x400. The 440x280 promo tile is optional. Add the icon to `extension/icons/` and to `icons` in `extension/manifest.source.json`. [Image requirements](https://developer.chrome.com/docs/webstore/images)
 5. **Publish a privacy policy** at a stable URL, and make sure it matches the data answers below.
-6. **Review and submit.** Check the drafted text below, upload the ZIP, answer the Privacy tab, and submit for review. Most reviews finish within a few days. Reviews can take longer for extensions that request broad host permissions, which this one does as optional permissions. [Review process](https://developer.chrome.com/docs/webstore/review-process)
+6. **Review and submit.** Check the drafted text below, upload the ZIP, answer the Privacy tab, set **Visibility** to **Unlisted** (installable from its link, not shown in store search), and submit for review. Most reviews finish within a few days. Reviews can take longer for extensions that request broad host permissions, which this one does as optional permissions. [Review process](https://developer.chrome.com/docs/webstore/review-process)
 7. **After approval,** record the item ID and store URL here and in the README, and change the status line.
 
 ## Build the upload file
