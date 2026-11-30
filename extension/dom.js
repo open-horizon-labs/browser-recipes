@@ -280,7 +280,8 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
           return JSON.stringify(controls.map(control => control.value)) === JSON.stringify(JSON.parse(input))
             ? success() : fail('ASSERTION_FAILED');
         }
-        if (matches.length > 1) return fail('AMBIGUOUS_TARGET');
+        // Every readFile match carries the caller's exact file ID, so nested copies of one row are the same file.
+        if (matches.length > 1 && op !== 'readFile') return fail('AMBIGUOUS_TARGET');
         element = matches[0];
         if (element && (visible(element) || (op === 'attach' && element.matches('input[type="file"]')))) {
           observedTarget = true;
@@ -340,6 +341,12 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
       if (!(element instanceof HTMLAnchorElement) || element.hasAttribute('download') ||
           !safePath(element.href) || element.href.length > 2048) return fail('UNSUPPORTED_NAVIGATION');
       return success(element.href);
+    }
+
+    if (op === 'readFile') {
+      // Only the ID: the background builds the download address from the adapter's declared file host.
+      const listed = match?.attribute === 'data-id' ? element.getAttribute('data-id') : null;
+      return listed && /^[A-Za-z0-9_-]{1,128}$/.test(listed) ? success(listed) : fail('TARGET_UNAVAILABLE');
     }
 
     if (op === 'readImage') {

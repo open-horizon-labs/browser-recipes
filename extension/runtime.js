@@ -2,6 +2,7 @@ import { requestedRange, readCalendarRange } from './calendar-range.js';
 import { adapterGranted, assertSiteOperation, boundAccount, canReadActiveTab, frameTarget, withinPaths } from './scope.js';
 import { hasOrigin } from './access.js';
 import { readAttachment } from './attachments.js';
+import { FileError, downloadFile } from './files.js';
 import { executeDom } from './dom.js';
 import { RecipeError, originOf, record, validateInputs, validateRecipe } from './schema.js';
 
@@ -19,6 +20,7 @@ const errors = {
   ASSERTION_FAILED: 'The page did not satisfy the assertion.',
   ATTACHMENT_FAILED: 'Could not read or convert the attachment.',
   CONTROL_DISABLED: 'The target control is disabled.',
+  FILE_UNAVAILABLE: 'The file host did not return the open file. Check that the signed-in account can download it.',
   INVALID_SELECTOR: 'The recipe target is not a valid CSS selector.',
   NAVIGATION_TIMEOUT: 'The tab did not finish navigating within 10 seconds.',
   ORIGIN_CHANGED: 'The tab is outside the adapter origin or is unavailable.',
@@ -148,6 +150,26 @@ async function runStep(browser, tabId, adapter, step, inputs, identity, recipe) 
     if (destination.href.length > 16_384) throw pageError('INVALID_INPUTS');
     await navigateTo(browser, { ...tab, id: tabId }, adapter, destination.href);
     return undefined;
+  }
+  if (step.op === 'readFile') {
+    // The background fetches the open file from the adapter's declared file host; the page never sees it.
+    if (adapter.frame || !adapter.files) throw pageError('UNSUPPORTED_CONTROL');
+    await assertPermission(browser, adapter.files.origin);
+    if (expected) await inject(browser,tabId,{...context,op:'identity'},target);
+    // A listed file: the page confirms the caller's exact ID is on an element the recipe names.
+    const listed = step.match ? await inject(browser, tabId, {
+      ...context, op: 'readFile', selector: step.selector ?? adapter.targets?.[step.target],
+      match: { ...step.match, text: inputs[step.match.input] },
+    }, target) : undefined;
+    if (step.match && listed !== inputs[step.match.input]) throw pageError('TARGET_UNAVAILABLE');
+    let file;
+    try {
+      file = await downloadFile(adapter.files, tab.url, globalThis.fetch, listed);
+    } catch (error) {
+      throw pageError(error instanceof FileError ? error.code : 'FILE_UNAVAILABLE');
+    }
+    if ((await getTab(browser, tabId)).url !== tab.url) throw pageError('ORIGIN_CHANGED');
+    return binaryOutput(file);
   }
   const output = await inject(browser, tabId, {
     ...context, op: step.op, at:step.at, commit:step.commit, gesture:step.gesture, selector: step.selector ?? adapter.targets?.[step.target],
