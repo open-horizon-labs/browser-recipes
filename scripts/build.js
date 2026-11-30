@@ -9,11 +9,14 @@ await build({
   format: 'esm',
   target: 'chrome120',
 });
+await cp('extension/manifest.source.json', 'dist/manifest.json');
 await Promise.all(
-  ['manifest.json', 'options.html', 'options.css', 'runner.html', 'runner.css', 'agent.html', 'agent.css', 'runs.html', 'runs.css', 'catalog.json', 'THIRD_PARTY_NOTICES.txt'].map(
+  ['options.html', 'options.css', 'runner.html', 'runner.css', 'agent.html', 'agent.css', 'runs.html', 'runs.css', 'catalog.json', 'included.json', 'THIRD_PARTY_NOTICES.txt'].map(
     file => cp(`extension/${file}`, `dist/${file}`)
   )
 );
+
+await cp('extension/icons', 'dist/icons', { recursive: true });
 
 await Promise.all(['standard_fonts', 'cmaps'].map(
   directory => cp(`node_modules/pdfjs-dist/${directory}`, `dist/${directory}`, { recursive: true })

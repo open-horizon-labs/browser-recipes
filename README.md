@@ -8,7 +8,11 @@ This repo contains the extension, recipe interpreter, and CLI. The companion cat
 
 ## Get started
 
-1. Install the Chromium extension on Windows, macOS, or Linux. [Extension setup](docs/getting-started.md)
+> **Not available to install yet.** Browser Recipes will be installed from the Chrome Web Store in Chrome or another Chromium browser. It isn't published there yet, so there is no install link. [Release status](docs/chrome-web-store.md) Contributors can load a development build. [Contributor setup](CONTRIBUTING.md#load-a-development-build)
+
+Once the listing is published:
+
+1. Install **Browser Recipes** from the Chrome Web Store. [Extension setup](docs/getting-started.md)
 2. Open **Settings → Browse community catalog**, install a recipe or workflow, and grant access to the sites it uses.
 3. Open the app, then open **Browser Recipes** and choose a recipe. For a workflow, open **Workflows**.
 
@@ -94,7 +98,7 @@ Install **Check expense report and reimbursement status** to see the reports und
 
 ## Running on a managed desktop
 
-**Chrome remote debugging can stay disabled.** The extension uses Chrome’s scripting API to run steps in your signed-in tab. Grant access to each site in Browser Recipes settings. To run recipes from the CLI, install the native messaging host. [Extension permissions](extension/manifest.json) · [Local bridge](bridge/README.md)
+**Chrome remote debugging can stay disabled.** The extension uses Chrome’s scripting API to run steps in your signed-in tab. Grant access to each site in Browser Recipes settings. To run recipes from the CLI, install the native messaging host. [Extension permissions](extension/manifest.source.json) · [Local bridge](bridge/README.md)
 
 Review an adapter before granting its origin. A recipe can submit data using your signed-in account, and programs running under your desktop account can call the bridge while it is enabled. Discovery output and successful reads may contain private page content.
 

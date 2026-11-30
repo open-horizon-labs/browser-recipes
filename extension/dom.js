@@ -1,5 +1,5 @@
 // Chromium serializes this function into the isolated world of the selected document.
-export async function executeDom({ origin, paths, identity, expected, op, at, commit, gesture, selector, input, text, match, attribute, documentPaths, attributes = [], minRows, waitMs = 0 }) {
+export async function executeDom({ origin, paths, identity, expected, op, at, commit, gesture, selector, input, text, match, attribute, documentPaths, attributes = [], minRows, waitMs = 0, media, size }) {
   const fail = code => ({ ok: false, code });
   const success = value => ({ ok: true, value });
   if (location.origin !== origin) return fail('ORIGIN_CHANGED');
@@ -9,7 +9,7 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
     const style = getComputedStyle(element);
     if (style.visibility !== 'visible') return false;
     return element.getClientRects().length > 0 ||
-      (['read', 'readList', 'assert'].includes(op) && style.display === 'contents' &&
+      (['read', 'readList', 'readImage', 'assert'].includes(op) && style.display === 'contents' &&
         [...element.children].some(child => child.getClientRects().length > 0 &&
           getComputedStyle(child).visibility === 'visible'));
   }
@@ -118,7 +118,100 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
         return element.getAttribute('aria-label') ??
           [...(element.labels ?? [])].map(label => label.textContent).join(' ');
       }
+      // Compare a link by its resolved address so relative markup cannot alias another resource.
+      if (attributeName === 'href') return element.matches('a[href]') ? element.href : null;
       return attributeName ? element.getAttribute(attributeName) : element.innerText;
+    }
+
+    // Read the one image the page renders for a link to a child of the current page.
+    async function readImage(link) {
+      const maxBytes = 8 * 1024 * 1024;
+      let linked;
+      try { linked = new URL(link.href); } catch { return fail('UNSUPPORTED_CONTROL'); }
+      const parent = location.pathname.replace(/\/+$/, '') + '/';
+      if (!link.matches('a[href]') || linked.origin !== origin || linked.username || linked.password ||
+          /%(?:25|2e|2f|5c|00)/i.test(linked.pathname) || /\/\.\.?(?:\/|$)/.test(linked.pathname) ||
+          !linked.pathname.startsWith(parent) || linked.pathname.length === parent.length) {
+        return fail('PATH_NOT_ALLOWED');
+      }
+      const sources = new Set();
+      const nodes = [link, ...link.querySelectorAll('*')];
+      if (nodes.length > 64) return fail('IMAGE_UNAVAILABLE');
+      for (const node of nodes) {
+        if (node.localName === 'img') {
+          const src = node.currentSrc || node.src;
+          if (src) sources.add(src);
+        }
+        // Gradient overlays are not image sources. A node may contribute at most one URL layer.
+        const layers = [...(getComputedStyle(node).backgroundImage || '').matchAll(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|([^\s"'()]+))\s*\)/g)];
+        if (layers.length > 1) return fail('IMAGE_UNAVAILABLE');
+        if (layers.length === 1) sources.add(layers[0][1] ?? layers[0][2]);
+      }
+      if (sources.size !== 1) return fail('IMAGE_UNAVAILABLE');
+      let source;
+      try { source = new URL([...sources][0], document.baseURI); } catch { return fail('IMAGE_UNAVAILABLE'); }
+      if (source.protocol !== 'https:' || source.username || source.password || !media?.origins?.includes(source.origin)) {
+        return fail('MEDIA_NOT_ALLOWED');
+      }
+      if (size) {
+        // Google image servers take rendering options after "=" in the last path segment.
+        const segments = source.pathname.split('/');
+        const name = /^([A-Za-z0-9_-]+)(?:=[A-Za-z0-9_-]*)?$/.exec(segments.pop());
+        if (media.sizing !== 'google-fife' || !name || !Number.isInteger(size)) return fail('IMAGE_UNAVAILABLE');
+        source.pathname = [...segments, `${name[1]}=w${size}-h${size}-no`].join('/');
+      }
+      const pageUrl = location.href;
+      let response;
+      try {
+        response = await fetch(source.href, {
+          credentials: 'include', mode: 'cors', redirect: 'error', cache: 'no-store',
+          signal: AbortSignal.timeout(20_000),
+        });
+      } catch {
+        return fail('IMAGE_UNAVAILABLE');
+      }
+      const mimeType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      if (!response.ok || response.redirected || !response.body ||
+          !['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(mimeType)) {
+        return fail('IMAGE_UNAVAILABLE');
+      }
+      const reader = response.body.getReader();
+      if (Number(response.headers.get('content-length')) > maxBytes) {
+        await reader.cancel();
+        return fail('OUTPUT_TOO_LARGE');
+      }
+      const chunks = [];
+      let bytes = 0;
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > maxBytes) {
+          await reader.cancel();
+          return fail('OUTPUT_TOO_LARGE');
+        }
+        chunks.push(value);
+      }
+      if (!bytes) return fail('IMAGE_UNAVAILABLE');
+      const blob = new Blob(chunks, { type: mimeType });
+      let width;
+      let height;
+      try {
+        const bitmap = await createImageBitmap(blob);
+        ({ width, height } = bitmap);
+        bitmap.close();
+      } catch {
+        return fail('IMAGE_UNAVAILABLE');
+      }
+      if (location.href !== pageUrl) return fail('ORIGIN_CHANGED');
+      const denied = checkScope();
+      if (denied) return denied;
+      const data = new Uint8Array(await blob.arrayBuffer());
+      const parts = [];
+      for (let offset = 0; offset < data.length; offset += 16_384) {
+        parts.push(String.fromCharCode(...data.subarray(offset, offset + 16_384)));
+      }
+      return success({ mimeType, base64: btoa(parts.join('')), width, height });
     }
 
     if (op === 'inspect') {
@@ -187,7 +280,8 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
           return JSON.stringify(controls.map(control => control.value)) === JSON.stringify(JSON.parse(input))
             ? success() : fail('ASSERTION_FAILED');
         }
-        if (matches.length > 1) return fail('AMBIGUOUS_TARGET');
+        // Every readFile match carries the caller's exact file ID, so nested copies of one row are the same file.
+        if (matches.length > 1 && op !== 'readFile') return fail('AMBIGUOUS_TARGET');
         element = matches[0];
         if (element && (visible(element) || (op === 'attach' && element.matches('input[type="file"]')))) {
           observedTarget = true;
@@ -247,6 +341,16 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
       if (!(element instanceof HTMLAnchorElement) || element.hasAttribute('download') ||
           !safePath(element.href) || element.href.length > 2048) return fail('UNSUPPORTED_NAVIGATION');
       return success(element.href);
+    }
+
+    if (op === 'readFile') {
+      // Only the ID: the background builds the download address from the adapter's declared file host.
+      const listed = match?.attribute === 'data-id' ? element.getAttribute('data-id') : null;
+      return listed && /^[A-Za-z0-9_-]{1,128}$/.test(listed) ? success(listed) : fail('TARGET_UNAVAILABLE');
+    }
+
+    if (op === 'readImage') {
+      try { return await readImage(element); } catch { return fail('IMAGE_UNAVAILABLE'); }
     }
 
     if (op === 'readAttachment') {

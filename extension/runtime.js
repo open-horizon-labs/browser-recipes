@@ -2,6 +2,7 @@ import { requestedRange, readCalendarRange } from './calendar-range.js';
 import { adapterGranted, assertSiteOperation, boundAccount, canReadActiveTab, frameTarget, withinPaths } from './scope.js';
 import { hasOrigin } from './access.js';
 import { readAttachment } from './attachments.js';
+import { FileError, downloadFile } from './files.js';
 import { executeDom } from './dom.js';
 import { RecipeError, originOf, record, validateInputs, validateRecipe } from './schema.js';
 
@@ -14,9 +15,12 @@ const errors = {
   ACCOUNT_UNAVAILABLE: 'The app did not show an unambiguous account identity.',
   ACCOUNT_CHANGED: 'The signed-in account changed or could not be identified. Check Site access in Settings.',
   AMBIGUOUS_TARGET: 'The selector matched more than one element.',
+  IMAGE_UNAVAILABLE: 'The page did not render exactly one readable image for that link.',
+  MEDIA_NOT_ALLOWED: 'The image is outside the adapter’s declared media origins.',
   ASSERTION_FAILED: 'The page did not satisfy the assertion.',
   ATTACHMENT_FAILED: 'Could not read or convert the attachment.',
   CONTROL_DISABLED: 'The target control is disabled.',
+  FILE_UNAVAILABLE: 'The file host did not return the open file. Check that the signed-in account can download it.',
   INVALID_SELECTOR: 'The recipe target is not a valid CSS selector.',
   NAVIGATION_TIMEOUT: 'The tab did not finish navigating within 10 seconds.',
   ORIGIN_CHANGED: 'The tab is outside the adapter origin or is unavailable.',
@@ -95,6 +99,17 @@ function binaryOutput(result) {
   return { kind, name, mimeType, base64: btoa(chunks.join('')) };
 }
 
+const imageTypes = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif' };
+
+function imageOutput(result) {
+  const { mimeType, base64, width, height } = result ?? {};
+  if (!Object.hasOwn(imageTypes, mimeType) || typeof base64 !== 'string' || !base64 ||
+      base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64) ||
+      ![width, height].every(value => Number.isSafeInteger(value) && value > 0)) throw pageError('IMAGE_UNAVAILABLE');
+  if (base64.length / 4 * 3 > MAX_BINARY_OUTPUT_BYTES + 2) throw pageError('OUTPUT_TOO_LARGE');
+  return { kind: 'file', name: `image.${imageTypes[mimeType]}`, mimeType, base64, width, height };
+}
+
 async function navigateTo(browser, tab, adapter, destination) {
   const { id: tabId, url: previousUrl } = tab;
   if (adapter.frame || originOf(destination) !== adapter.origin ||
@@ -136,17 +151,40 @@ async function runStep(browser, tabId, adapter, step, inputs, identity, recipe) 
     await navigateTo(browser, { ...tab, id: tabId }, adapter, destination.href);
     return undefined;
   }
+  if (step.op === 'readFile') {
+    // The background fetches the open file from the adapter's declared file host; the page never sees it.
+    if (adapter.frame || !adapter.files) throw pageError('UNSUPPORTED_CONTROL');
+    await assertPermission(browser, adapter.files.origin);
+    if (expected) await inject(browser,tabId,{...context,op:'identity'},target);
+    // A listed file: the page confirms the caller's exact ID is on an element the recipe names.
+    const listed = step.match ? await inject(browser, tabId, {
+      ...context, op: 'readFile', selector: step.selector ?? adapter.targets?.[step.target],
+      match: { ...step.match, text: inputs[step.match.input] },
+    }, target) : undefined;
+    if (step.match && listed !== inputs[step.match.input]) throw pageError('TARGET_UNAVAILABLE');
+    let file;
+    try {
+      file = await downloadFile(adapter.files, tab.url, globalThis.fetch, listed);
+    } catch (error) {
+      throw pageError(error instanceof FileError ? error.code : 'FILE_UNAVAILABLE');
+    }
+    if ((await getTab(browser, tabId)).url !== tab.url) throw pageError('ORIGIN_CHANGED');
+    return binaryOutput(file);
+  }
   const output = await inject(browser, tabId, {
     ...context, op: step.op, at:step.at, commit:step.commit, gesture:step.gesture, selector: step.selector ?? adapter.targets?.[step.target],
     input: step.input ? inputs[step.input] : step.value, text: step.text, attribute: step.attribute,
     match: step.match && { ...step.match, text: step.match.text ?? inputs[step.match.input] },
     documentPaths: adapter.documentPaths, attributes: step.attributes, minRows:step.minRows, waitMs: step.waitMs,
+    ...(step.op === 'readImage' ? { media: adapter.media, size: step.size } : {}),
   }, target);
   if (step.op === 'followLink') {
     await navigateTo(browser, { ...tab, id: tabId }, adapter, output);
     return undefined;
   } else if (step.op === 'click') {
     await readyTab(browser, tabId, origin);
+  } else if (step.op === 'readImage') {
+    return imageOutput(output);
   } else if (step.op === 'readAttachment') {
     let result;
     try {

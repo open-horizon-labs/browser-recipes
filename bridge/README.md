@@ -10,7 +10,7 @@ Install Python 3.9 or later and pipx. From the repository root, run:
 pipx install ./bridge
 ```
 
-1. Load the unpacked extension. Copy its ID from the browser’s Extensions page.
+1. Install the extension. Until the [store listing](../docs/chrome-web-store.md) is published, that means a [development build](../CONTRIBUTING.md#load-a-development-build). Copy its ID from the browser’s Extensions page.
 2. Register the host using the same command on all three platforms.
 
    ```sh

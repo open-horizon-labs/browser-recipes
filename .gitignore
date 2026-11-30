@@ -4,3 +4,4 @@ __pycache__/
 *.pyc
 bridge/build/
 bridge/*.egg-info/
+release/

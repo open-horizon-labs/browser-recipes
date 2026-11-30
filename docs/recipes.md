@@ -31,6 +31,8 @@ A recipe contains an `id`, `title`, ordered `steps` and optionally `inputs`. Ide
 | `click` | `target` | Click an enabled element. This can submit a transaction. |
 | `document` | `target`, `as` | Extract the selected page region as Markdown. The current path must be within the adapter's `documentPaths`. |
 | `readAttachment` | `target`, `allowedPathPrefix`, `as` | Fetch the target link in the tab's session. The prefix must appear in `documentPaths`. |
+| `readImage` | `target`, `match` with `input` and `"attribute":"href"`, `as`, optional `size` | Fetch the image rendered for one exact link, in the tab's session. The adapter must declare `media`. See [Images](#images). |
+| `readFile` | `as` | Download the file open in the tab, unconverted, from the adapter's declared file host. The adapter must declare `files`. See [Files](#files). |
 | `attach` | `target`, `input` | Set a file input from a JSON object with `name`, `mimeType` and `base64` (up to 384 KiB of input bytes). |
 
 A step that takes `target` can instead supply a CSS `selector` directly. Every step resolves its selector inside the adapter’s scoped document. A missing or ambiguous single-element target stops the run. Most operations require a visible element. After a write, read back the saved value to check that the app accepted it.
@@ -51,6 +53,65 @@ while its tab is active.
 ## Attachments
 
 Declare a directory with a trailing slash, as in `"documentPaths":["/files/"]`. An entry such as `/download.do` grants that exact endpoint and accepts query parameters. The extension rejects redirects and limits downloads to 8 MiB. It converts text PDFs, DOCX, XLSX and PPTX locally and returns `{kind:"markdown",name,markdown}` when text is available. For an image, scan, or file it cannot convert, it returns `{kind:"file",name,mimeType,base64}`. The caller decides whether to send the file to a model.
+
+## Images
+
+`readImage` returns the image a page renders for one link the caller names, without opening the link. The adapter declares where images may come from:
+
+```json
+"media": { "origins": ["https://images.example.com"], "sizing": "google-fife" }
+```
+
+The step needs `"match": {"input": "item-url", "attribute": "href"}`. The input must equal the link's absolute URL exactly, as `readList` returns it in `attributes.href`. The link must point to a path below the current page, so a link to another album or folder never matches. Inside the link, the page must render exactly one image, as an `img` or a single CSS background image, from an HTTPS origin in `media.origins`.
+
+Set `size` (256–4096) to request an image bounded by that many pixels on each side. Sizing rewrites the image URL, so the adapter must declare a supported `sizing` scheme. `google-fife` replaces the options after `=` in the last path segment with `=wSIZE-hSIZE-no`. Without `size`, the runtime fetches the rendered URL unchanged.
+
+The page fetches the image with its own cookies, rejects redirects and non-image responses, and limits the image to 8 MiB. The output is `{kind:"file",name,mimeType,base64,width,height}`. The image URL is not returned. A missing link fails with `TARGET_UNAVAILABLE`, a duplicate with `AMBIGUOUS_TARGET`, and a link outside the current page with `PATH_NOT_ALLOWED`. An image from an undeclared origin fails with `MEDIA_NOT_ALLOWED`. No single rendered image, or a failed or non-image download, fails with `IMAGE_UNAVAILABLE`. `readImage` counts as reading documents and attachments in site settings.
+
+## Files
+
+`readFile` downloads the file the tab has open, for example a spreadsheet open in an online editor, and returns its original bytes. It takes no target and no inputs. The adapter declares where the file comes from:
+
+```json
+"files": {
+  "origin": "https://download.example.com",
+  "path": "/download",
+  "pages": ["/sheets/d/{id}/", "/sheets/u/{user}/d/{id}/"],
+  "query": { "id": "{id}", "account": "{user}" },
+  "defaults": { "user": "0" }
+}
+```
+
+The runtime matches the tab's path against `pages`, in order. A `{name}` segment matches one path segment of letters, digits, `_` and `-`; a template ending in `/` matches longer paths too. It then builds `origin` + `path` with `query`, filling each `{name}` from the matched page path or from `defaults`. The caller can't supply any part of the address, so a recipe can only download the file that's open. Templates must lie inside the adapter's `paths`.
+
+The extension's background fetches the file with the browser's cookies for `files.origin`. That origin is part of the adapter's site access, so granting the adapter grants it too. The fetch rejects redirects, responses from another origin, HTML pages such as a sign-in or error page, empty files and files over 8 MiB. Nothing is converted. The output is `{kind:"file",name,mimeType,base64}`, with `name` taken from the response's `Content-Disposition`. If the tab moves to another page during the download, the run fails with `ORIGIN_CHANGED` and the bytes are discarded. A page outside the templates fails with `PATH_NOT_ALLOWED`, a refused or non-file response with `FILE_UNAVAILABLE`, and a file over the limit with `OUTPUT_TOO_LARGE`. `readFile` counts as reading documents and attachments in site settings, for the adapter's origin and for `files.origin`.
+
+### Files listed on the page
+
+A folder view lists many files, so the open page isn't the file. Declare `item` in `files` to name the query value that comes from the page instead of the path. A `readFile` step for such an adapter must name a target and match one caller input exactly against `data-id`:
+
+```json
+"files": {
+  "origin": "https://download.example.com",
+  "path": "/download",
+  "item": "id",
+  "pages": ["/drive/folders/{folder}", "/drive/u/{user}/folders/{folder}", "/drive/my-drive"],
+  "query": { "id": "{id}", "account": "{user}" },
+  "defaults": { "user": "0" }
+}
+```
+
+```json
+{ "op": "readFile", "target": "files", "match": { "input": "file-id", "attribute": "data-id" }, "as": "file" }
+```
+
+The page step finds visible elements under the target whose `data-id` equals the input, and returns only that ID. Several matches with the same ID, such as a row and a cell inside it, count as one file. If the page doesn't list that ID, the run fails with `TARGET_UNAVAILABLE` and nothing is fetched. The background then builds the address from the declared host as above, with `item` filled from the page and the other values from the path or `defaults`. `item` can't also appear in a page template or `defaults`, and with `item` set, a template may be a plain path with no values. To show the caller which IDs exist, use `readList` with `attributes: ["data-id"]`.
+
+## Included recipes
+
+`extension/included.json` lists reviewed catalog definitions that ship with the extension. Settings shows them under **Community catalog** before any network request, marked **Included**. Nothing is installed or granted until the user chooses **Install**, then grants the site under **Site access**. When the community catalog loads, an included adapter replaces the community copy with the same ID, because the included copy is known to run on this extension version. `catalog.json`, the set of always-installed definitions, stays empty.
+
+Copy definitions into `included.json` only from a reviewed catalog commit, for example with `node scripts/pack.mjs --adapters-only` in the catalog checkout, and keep them free of account, album or document identifiers. `tests/included.test.js` checks the file. An extension update can change `included.json`; installed copies change only when the user chooses **Update**.
 
 ## Repair a failed recipe
 
