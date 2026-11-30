@@ -3,6 +3,7 @@ import { adapterGranted, assertSiteOperation, boundAccount, canReadActiveTab, fr
 import { hasOrigin } from './access.js';
 import { readAttachment } from './attachments.js';
 import { FileError, downloadFile } from './files.js';
+import { ImageError, downloadImage } from './media.js';
 import { executeDom } from './dom.js';
 import { RecipeError, originOf, record, validateInputs, validateRecipe } from './schema.js';
 
@@ -34,10 +35,11 @@ const errors = {
   VALUE_REJECTED: 'The control rejected the supplied value.',
 };
 
-function pageError(code) {
-  return Object.hasOwn(errors, code)
-    ? new RecipeError(code, errors[code])
-    : new RecipeError('SCRIPT_FAILED', errors.SCRIPT_FAILED);
+function pageError(code, reason) {
+  if (!Object.hasOwn(errors, code)) return new RecipeError('SCRIPT_FAILED', errors.SCRIPT_FAILED);
+  // A reason is a short fixed phrase from dom.js saying which check failed; it never carries page content.
+  const detail = typeof reason === 'string' && /^[a-z0-9 ,()'-]{1,120}$/i.test(reason) ? ` (${reason})` : '';
+  return new RecipeError(code, errors[code] + detail);
 }
 
 function wait(ms) {
@@ -85,7 +87,7 @@ async function inject(browser, tabId, operation, target = { tabId }) {
     if (originOf(tab.pendingUrl || tab.url) !== operation.origin) throw pageError('ORIGIN_CHANGED');
     throw pageError('SCRIPT_FAILED');
   }
-  if (!result?.ok) throw pageError(result?.code);
+  if (!result?.ok) throw pageError(result?.code, result?.reason);
   return result.value;
 }
 
@@ -176,6 +178,7 @@ async function runStep(browser, tabId, adapter, step, inputs, identity, recipe) 
     input: step.input ? inputs[step.input] : step.value, text: step.text, attribute: step.attribute,
     match: step.match && { ...step.match, text: step.match.text ?? inputs[step.match.input] },
     documentPaths: adapter.documentPaths, attributes: step.attributes, minRows:step.minRows, waitMs: step.waitMs,
+    ...(step.scroll ? { scroll: true, ...(step.key ? { key: step.key } : {}) } : {}),
     ...(step.op === 'readImage' ? { media: adapter.media, size: step.size } : {}),
   }, target);
   if (step.op === 'followLink') {
@@ -184,7 +187,19 @@ async function runStep(browser, tabId, adapter, step, inputs, identity, recipe) 
   } else if (step.op === 'click') {
     await readyTab(browser, tabId, origin);
   } else if (step.op === 'readImage') {
-    return imageOutput(output);
+    // The page named the picture; the background downloads it from the declared media host.
+    let host;
+    try { host = new URL(output?.source).origin; } catch { throw pageError('IMAGE_UNAVAILABLE'); }
+    if (!adapter.media?.origins?.includes(host)) throw pageError('MEDIA_NOT_ALLOWED');
+    await assertPermission(browser, host);
+    let image;
+    try {
+      image = await downloadImage(output.source, adapter.media);
+    } catch (error) {
+      throw error instanceof ImageError ? pageError(error.code, error.reason) : pageError('IMAGE_UNAVAILABLE');
+    }
+    if ((await getTab(browser, tabId)).url !== tab.url) throw pageError('ORIGIN_CHANGED');
+    return imageOutput(image);
   } else if (step.op === 'readAttachment') {
     let result;
     try {

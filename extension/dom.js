@@ -1,6 +1,7 @@
 // Chromium serializes this function into the isolated world of the selected document.
-export async function executeDom({ origin, paths, identity, expected, op, at, commit, gesture, selector, input, text, match, attribute, documentPaths, attributes = [], minRows, waitMs = 0, media, size }) {
-  const fail = code => ({ ok: false, code });
+export async function executeDom({ origin, paths, identity, expected, op, at, commit, gesture, selector, input, text, match, attribute, documentPaths, attributes = [], minRows, waitMs = 0, media, size, scroll = false, key }) {
+  // reason: a short, fixed phrase saying which check failed (no page content), shown with the error.
+  const fail = (code, reason) => (reason ? { ok: false, code, reason } : { ok: false, code });
   const success = value => ({ ok: true, value });
   if (location.origin !== origin) return fail('ORIGIN_CHANGED');
 
@@ -134,22 +135,34 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
           !linked.pathname.startsWith(parent) || linked.pathname.length === parent.length) {
         return fail('PATH_NOT_ALLOWED');
       }
-      const sources = new Set();
-      const nodes = [link, ...link.querySelectorAll('*')];
-      if (nodes.length > 64) return fail('IMAGE_UNAVAILABLE');
-      for (const node of nodes) {
-        if (node.localName === 'img') {
-          const src = node.currentSrc || node.src;
-          if (src) sources.add(src);
+      const collect = () => {
+        const sources = new Set();
+        const nodes = [link, ...link.querySelectorAll('*')];
+        if (nodes.length > 64) return { problem: 'the photo tile has too many parts' };
+        for (const node of nodes) {
+          if (node.localName === 'img') {
+            const src = node.currentSrc || node.src;
+            if (src) sources.add(src);
+          }
+          // Gradient overlays are not image sources. A node may contribute at most one URL layer.
+          const layers = [...(getComputedStyle(node).backgroundImage || '').matchAll(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|([^\s"'()]+))\s*\)/g)];
+          if (layers.length > 1) return { problem: 'the photo tile shows several images' };
+          if (layers.length === 1) sources.add(layers[0][1] ?? layers[0][2]);
         }
-        // Gradient overlays are not image sources. A node may contribute at most one URL layer.
-        const layers = [...(getComputedStyle(node).backgroundImage || '').matchAll(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|([^\s"'()]+))\s*\)/g)];
-        if (layers.length > 1) return fail('IMAGE_UNAVAILABLE');
-        if (layers.length === 1) sources.add(layers[0][1] ?? layers[0][2]);
+        if (sources.size > 1) return { problem: 'the photo tile shows several images' };
+        return sources.size ? { src: [...sources][0] } : null;
+      };
+      // A lazily loaded grid sets a tile's picture only once it's on screen: bring it into view and wait.
+      let found = collect();
+      for (let tries = 0; found === null && tries < 15; tries++) {
+        if (tries === 0) link.scrollIntoView?.({ block: 'center' });
+        await new Promise(resolve => setTimeout(resolve, 200));
+        found = collect();
       }
-      if (sources.size !== 1) return fail('IMAGE_UNAVAILABLE');
+      if (found === null) return fail('IMAGE_UNAVAILABLE', 'the photo tile has no picture yet');
+      if (found.problem) return fail('IMAGE_UNAVAILABLE', found.problem);
       let source;
-      try { source = new URL([...sources][0], document.baseURI); } catch { return fail('IMAGE_UNAVAILABLE'); }
+      try { source = new URL(found.src, document.baseURI); } catch { return fail('IMAGE_UNAVAILABLE', 'the picture address is not valid'); }
       if (source.protocol !== 'https:' || source.username || source.password || !media?.origins?.includes(source.origin)) {
         return fail('MEDIA_NOT_ALLOWED');
       }
@@ -157,61 +170,13 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
         // Google image servers take rendering options after "=" in the last path segment.
         const segments = source.pathname.split('/');
         const name = /^([A-Za-z0-9_-]+)(?:=[A-Za-z0-9_-]*)?$/.exec(segments.pop());
-        if (media.sizing !== 'google-fife' || !name || !Number.isInteger(size)) return fail('IMAGE_UNAVAILABLE');
+        if (media.sizing !== 'google-fife' || !name || !Number.isInteger(size)) {
+          return fail('IMAGE_UNAVAILABLE', 'the picture address is not in the expected form');
+        }
         source.pathname = [...segments, `${name[1]}=w${size}-h${size}-no`].join('/');
       }
-      const pageUrl = location.href;
-      let response;
-      try {
-        response = await fetch(source.href, {
-          credentials: 'include', mode: 'cors', redirect: 'error', cache: 'no-store',
-          signal: AbortSignal.timeout(20_000),
-        });
-      } catch {
-        return fail('IMAGE_UNAVAILABLE');
-      }
-      const mimeType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-      if (!response.ok || response.redirected || !response.body ||
-          !['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(mimeType)) {
-        return fail('IMAGE_UNAVAILABLE');
-      }
-      const reader = response.body.getReader();
-      if (Number(response.headers.get('content-length')) > maxBytes) {
-        await reader.cancel();
-        return fail('OUTPUT_TOO_LARGE');
-      }
-      const chunks = [];
-      let bytes = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        bytes += value.byteLength;
-        if (bytes > maxBytes) {
-          await reader.cancel();
-          return fail('OUTPUT_TOO_LARGE');
-        }
-        chunks.push(value);
-      }
-      if (!bytes) return fail('IMAGE_UNAVAILABLE');
-      const blob = new Blob(chunks, { type: mimeType });
-      let width;
-      let height;
-      try {
-        const bitmap = await createImageBitmap(blob);
-        ({ width, height } = bitmap);
-        bitmap.close();
-      } catch {
-        return fail('IMAGE_UNAVAILABLE');
-      }
-      if (location.href !== pageUrl) return fail('ORIGIN_CHANGED');
-      const denied = checkScope();
-      if (denied) return denied;
-      const data = new Uint8Array(await blob.arrayBuffer());
-      const parts = [];
-      for (let offset = 0; offset < data.length; offset += 16_384) {
-        parts.push(String.fromCharCode(...data.subarray(offset, offset + 16_384)));
-      }
-      return success({ mimeType, base64: btoa(parts.join('')), width, height });
+      // The extension's background downloads it (see media.js); the page only names the exact picture.
+      return success({ source: source.href });
     }
 
     if (op === 'inspect') {
@@ -238,7 +203,14 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
     let element;
     let observedTarget = false;
     const listDeadline = Date.now() + waitMs;
-    const deadline = Date.now() + 3500;
+    let deadline = Date.now() + 3500;
+    let search = null;  // scroll search for a matched readImage target in a virtualized list
+    const scroller = start => {
+      for (let node = start?.parentElement; node; node = node.parentElement) {
+        if (/(auto|scroll|overlay)/.test(getComputedStyle(node).overflowY ?? '') && node.scrollHeight > node.clientHeight + 1) return node;
+      }
+      return document.scrollingElement || document.documentElement;
+    };
     const isValueControl = target => target.matches('input:not([type=file]),select,textarea') && !credential(target);
     try {
       for (;;) {
@@ -250,6 +222,52 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
           clean(match.within ? candidate.closest(match.within)?.innerText : labelOf(candidate, match.attribute), 131072)
             === clean(match.text, 16384))
           : candidates;
+        if (op === 'readList' && scroll && matches.length) {
+          // A virtualized list (such as a photo grid) renders only rows near the viewport and drops the rest.
+          // Scroll its container from the top in screen-sized steps, keep each row once by its key attribute,
+          // stop when scrolling no longer moves or finds anything new, then put the scroll position back.
+          let box = document.scrollingElement || document.documentElement;
+          for (let node = matches[0].parentElement; node; node = node.parentElement) {
+            if (/(auto|scroll|overlay)/.test(getComputedStyle(node).overflowY ?? '') && node.scrollHeight > node.clientHeight + 1) {
+              box = node;
+              break;
+            }
+          }
+          const pause = () => new Promise(resolve => setTimeout(resolve, 400));
+          const found = new Map();
+          const original = box.scrollTop;
+          const scrollDeadline = Date.now() + 40000;
+          box.scrollTop = 0;
+          await pause();
+          for (let still = 0; still < 3 && Date.now() < scrollDeadline;) {
+            const denied = checkScope();
+            if (denied) return denied;
+            const before = found.size;
+            for (const item of document.querySelectorAll(selector)) {
+              if (!visible(item)) continue;
+              if (credential(item) || item.closest('input,select,textarea,[contenteditable]')) return fail('UNSUPPORTED_CONTROL');
+              const renderedText = item.innerText.trim();
+              if (text !== undefined && !clean(renderedText,4096).toLowerCase().includes(clean(text,160).toLowerCase())) continue;
+              const values = Object.fromEntries(attributes.flatMap(name => {
+                const value = name === 'href' ? publicLink(item) : labelOf(item, name);
+                return value === null ? [] : [[name, value]];
+              }));
+              if (values[key] === undefined || found.has(values[key])) continue;
+              if (found.size === 500 || renderedText.length > 4096 || Object.values(values).some(value => value.length > 4096)) {
+                box.scrollTop = original;
+                return fail('OUTPUT_TOO_LARGE');
+              }
+              found.set(values[key], { text: renderedText, attributes: values });
+            }
+            const top = box.scrollTop;
+            box.scrollTop = top + Math.max(200, Math.floor(box.clientHeight * 0.8));
+            await pause();
+            still = box.scrollTop === top && found.size === before ? still + 1 : 0;
+          }
+          box.scrollTop = original;
+          const rows = [...found.values()];
+          return rows.length >= (minRows ?? 1) || !minRows ? success(rows) : fail('LIST_INCOMPLETE');
+        }
         if (op === 'readList') {
           const rows = [];
           for (const item of matches) {
@@ -281,6 +299,21 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
             ? success() : fail('ASSERTION_FAILED');
         }
         // Every readFile match carries the caller's exact file ID, so nested copies of one row are the same file.
+        if (op === 'readImage' && scroll && match && !matches.length && candidates.length) {
+          // Not rendered: scroll the list from the top, a screen at a time, until the match appears.
+          if (!search) {
+            search = { box: scroller(candidates[0]) };
+            search.box.scrollTop = 0;
+            deadline = Date.now() + 40000;
+          } else {
+            const top = search.box.scrollTop;
+            search.box.scrollTop = top + Math.max(200, Math.floor(search.box.clientHeight * 0.8));
+            if (search.box.scrollTop === top) return fail('TARGET_UNAVAILABLE');
+          }
+          if (Date.now() >= deadline) return fail('TARGET_UNAVAILABLE');
+          await new Promise(resolve => setTimeout(resolve, 400));
+          continue;
+        }
         if (matches.length > 1 && op !== 'readFile') return fail('AMBIGUOUS_TARGET');
         element = matches[0];
         if (element && (visible(element) || (op === 'attach' && element.matches('input[type="file"]')))) {

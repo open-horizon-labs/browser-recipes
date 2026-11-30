@@ -13,7 +13,8 @@ export function canReadActiveTab(adapter, recipe, tab) {
 }
 
 export function operationOrigins(adapter) {
-  return [...new Set([adapter.origin, adapter.frame?.origin, adapter.files?.origin].filter(Boolean))];
+  // Media hosts too: the background downloads pictures from them (see media.js).
+  return [...new Set([adapter.origin, adapter.frame?.origin, adapter.files?.origin, ...(adapter.media?.origins ?? [])].filter(Boolean))];
 }
 
 export async function adapterGranted(browser, adapter) {

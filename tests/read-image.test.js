@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { executeDom } from '../extension/dom.js';
+import { downloadImage } from '../extension/media.js';
 import { createDispatcher } from '../extension/runtime.js';
 import { validateCatalog, validateRecipe } from '../extension/schema.js';
 
@@ -71,23 +72,16 @@ const read = (input, extra = {}) => executeDom({
   match: { input: 'photo-url', attribute: 'href', text: input }, media, size: 2048, ...extra,
 });
 
-test('fetches only the requested photo, resized, with the tab session and no redirects', async t => {
+test('the page names only the requested photo, resized, and downloads nothing itself', async t => {
   const { fetches } = page(t, { tiles: [tile('P1'), tile('P2')] });
-  const result = await read(photo('P2'));
-  assert.deepEqual(result, { ok: true, value: {
-    mimeType: 'image/jpeg', base64: Buffer.from(jpeg).toString('base64'), width: 1542, height: 2048,
-  } });
-  assert.equal(fetches.length, 1);
-  assert.equal(fetches[0].url, `${imageOrigin}/pw/TOKENP2=w2048-h2048-no?authuser=0`);
-  assert.equal(fetches[0].options.credentials, 'include');
-  assert.equal(fetches[0].options.redirect, 'error');
+  assert.deepEqual(await read(photo('P2')), { ok: true, value: { source: `${imageOrigin}/pw/TOKENP2=w2048-h2048-no?authuser=0` } });
+  assert.equal(fetches.length, 0, 'the background downloads it (media.js)');
 });
 
-test('fetches the rendered URL unchanged when no size is requested and accepts an img element', async t => {
+test('names the rendered URL unchanged when no size is requested and accepts an img element', async t => {
   const img = new Node({ tag: 'img', src: `${imageOrigin}/abc=s512` });
-  const { fetches } = page(t, { tiles: [tile('P1', { children: [img] })] });
-  assert.equal((await read(photo('P1'), { size: undefined })).ok, true);
-  assert.equal(fetches[0].url, `${imageOrigin}/abc=s512`);
+  page(t, { tiles: [tile('P1', { children: [img] })] });
+  assert.deepEqual(await read(photo('P1'), { size: undefined }), { ok: true, value: { source: `${imageOrigin}/abc=s512` } });
 });
 
 test('matches the exact absolute link, never a relative spelling, label, or another photo', async t => {
@@ -129,36 +123,63 @@ test('requires exactly one rendered image inside the link', async t => {
   const placeholder = tile('P3', { background: 'none' });
   const gradientOnly = tile('P4', { background: shade });
   const { fetches } = page(t, { tiles: [twoImages, layered, placeholder, gradientOnly] });
-  for (const id of ['P1', 'P2', 'P3', 'P4']) assert.deepEqual(await read(photo(id)), { ok: false, code: 'IMAGE_UNAVAILABLE' });
+  const reasons = [];
+  for (const id of ['P1', 'P2', 'P3', 'P4']) {
+    const result = await read(photo(id));
+    assert.deepEqual([result.ok, result.code], [false, 'IMAGE_UNAVAILABLE']);
+    reasons.push(result.reason);
+  }
+  assert.deepEqual(reasons, ['the photo tile shows several images', 'the photo tile shows several images',
+    'the photo tile has no picture yet', 'the photo tile has no picture yet']);
   assert.equal(fetches.length, 0);
 });
 
-test('rejects sign-in pages, failed downloads, undecodable bytes and oversized images', async t => {
-  let response;
-  page(t, { tiles: [tile('P1')], fetchImage: () => response() });
-  response = () => new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html' } });
-  assert.deepEqual(await read(photo('P1')), { ok: false, code: 'IMAGE_UNAVAILABLE' });
-  response = () => new Response(jpeg, { status: 403, headers: { 'content-type': 'image/jpeg' } });
-  assert.deepEqual(await read(photo('P1')), { ok: false, code: 'IMAGE_UNAVAILABLE' });
-  response = () => { throw new TypeError('redirect'); };
-  assert.deepEqual(await read(photo('P1')), { ok: false, code: 'IMAGE_UNAVAILABLE' });
-  response = () => new Response(new Uint8Array(0), { headers: { 'content-type': 'image/jpeg' } });
-  assert.deepEqual(await read(photo('P1')), { ok: false, code: 'IMAGE_UNAVAILABLE' });
-  response = () => new Response(jpeg, { headers: { 'content-type': 'image/jpeg', 'content-length': String(9 * 1024 * 1024) } });
-  assert.deepEqual(await read(photo('P1')), { ok: false, code: 'OUTPUT_TOO_LARGE' });
-  response = () => new Response(new Uint8Array(8 * 1024 * 1024 + 1), { headers: { 'content-type': 'image/jpeg' } });
-  assert.deepEqual(await read(photo('P1')), { ok: false, code: 'OUTPUT_TOO_LARGE' });
-  globalThis.createImageBitmap = async () => { throw new Error('decode'); };
-  response = () => new Response(jpeg, { headers: { 'content-type': 'image/jpeg' } });
-  assert.deepEqual(await read(photo('P1')), { ok: false, code: 'IMAGE_UNAVAILABLE' });
+// The background download (media.js): the extension's own request, not the page's.
+const fetcher = respond => {
+  const calls = [];
+  return { calls, fetchImpl: async (url, options) => { calls.push({ url, options }); return respond(options); } };
+};
+const decoded = async () => ({ width: 1542, height: 2048, close() {} });
+const picture = `${imageOrigin}/pw/TOKEN=w2048-h2048-no`;
+const ok = () => new Response(jpeg, { headers: { 'content-type': 'image/jpeg' } });
+
+test('downloads the picture with the browser session first, without redirects', async () => {
+  const { calls, fetchImpl } = fetcher(ok);
+  assert.deepEqual(await downloadImage(picture, media, fetchImpl, decoded),
+    { mimeType: 'image/jpeg', base64: Buffer.from(jpeg).toString('base64'), width: 1542, height: 2048 });
+  assert.deepEqual(calls.map(c => [c.url, c.options.credentials, c.options.redirect]), [[picture, 'include', 'error']]);
 });
 
-test('discards the image when the tab leaves the album during the download', async t => {
-  page(t, { tiles: [tile('P1')], fetchImage: (url, location) => {
-    location.href = `${origin}/share/ALBUM2`;
-    return new Response(jpeg, { headers: { 'content-type': 'image/jpeg' } });
-  } });
-  assert.deepEqual(await read(photo('P1')), { ok: false, code: 'ORIGIN_CHANGED' });
+test('retries without cookies when the signed-in download is refused', async () => {
+  const { calls, fetchImpl } = fetcher(options => {
+    if (options.credentials === 'include') throw new TypeError('blocked');
+    return ok();
+  });
+  assert.equal((await downloadImage(picture, media, fetchImpl, decoded)).mimeType, 'image/jpeg');
+  assert.deepEqual(calls.map(c => c.options.credentials), ['include', 'omit']);
+});
+
+test('says why a download failed, and refuses hosts the adapter did not declare', async () => {
+  const fails = async (respond, code, reason, decode = decoded) =>
+    assert.rejects(downloadImage(picture, media, fetcher(respond).fetchImpl, decode),
+      error => error.code === code && error.reason === reason);
+  await fails(() => new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html' } }),
+    'IMAGE_UNAVAILABLE', 'the picture download returned text/html');
+  await fails(() => new Response(jpeg, { status: 403, headers: { 'content-type': 'image/jpeg' } }),
+    'IMAGE_UNAVAILABLE', 'the picture download answered HTTP 403');
+  await fails(() => { throw new TypeError('redirect'); },
+    'IMAGE_UNAVAILABLE', 'the picture download failed (network or cross-site rules)');
+  await fails(() => new Response(new Uint8Array(0), { headers: { 'content-type': 'image/jpeg' } }),
+    'IMAGE_UNAVAILABLE', 'the picture download was empty');
+  await fails(() => new Response(jpeg, { headers: { 'content-type': 'image/jpeg', 'content-length': String(9 * 1024 * 1024) } }),
+    'OUTPUT_TOO_LARGE', undefined);
+  await fails(() => new Response(new Uint8Array(8 * 1024 * 1024 + 1), { headers: { 'content-type': 'image/jpeg' } }),
+    'OUTPUT_TOO_LARGE', undefined);
+  await fails(ok, 'IMAGE_UNAVAILABLE', 'the picture could not be decoded', async () => { throw new Error('decode'); });
+  for (const address of ['https://elsewhere.example.test/pw/T', picture.replace('https', 'http'), 'not a url']) {
+    await assert.rejects(downloadImage(address, media, fetcher(ok).fetchImpl, decoded),
+      error => ['MEDIA_NOT_ALLOWED', 'IMAGE_UNAVAILABLE'].includes(error.code));
+  }
 });
 
 test('schema requires declared media, an exact link input and a supported sizing scheme', () => {
@@ -184,14 +205,14 @@ test('schema requires declared media, an exact link input and a supported sizing
   ]) assert.throws(() => validateCatalog([{ ...adapter, media: bad, recipes: [] }]), /adapter media/);
 });
 
-test('the dispatcher passes media rules to the page and returns a file, gated by document access', async () => {
+test('the dispatcher passes media rules to the page and returns a file, gated by document access', async t => {
   const adapter = {
     id: 'photos', title: 'Photos', origin, paths: ['/share/'], media, targets: { photo: links },
     recipes: [{ id: 'fetch', title: 'Fetch', effect: 'read', inputs: { 'photo-url': { type: 'string' } },
       steps: [{ op: 'readImage', target: 'photo', match: { input: 'photo-url', attribute: 'href' }, size: 2048, as: 'image' }] }],
   };
   validateCatalog([adapter]);
-  const storage = { approvedOrigins: [origin] };
+  const storage = { approvedOrigins: [origin, imageOrigin] };  // the picture host is part of the site grant
   const operations = [];
   const base64 = Buffer.from(jpeg).toString('base64');
   const browser = {
@@ -200,9 +221,13 @@ test('the dispatcher passes media rules to the page and returns a file, gated by
     tabs: { async get() { return { id: 7, url: origin + album, active: true, status: 'complete' }; } },
     scripting: { async executeScript({ args: [operation] }) {
       operations.push(operation);
-      return [{ result: { ok: true, value: { mimeType: 'image/jpeg', base64, width: 1542, height: 2048 } } }];
+      return [{ result: { ok: true, value: { source: `${imageOrigin}/pw/TOKENP1=w2048-h2048-no` } } }];
     } },
   };
+  const previous = { fetch: globalThis.fetch, createImageBitmap: globalThis.createImageBitmap };
+  globalThis.fetch = async () => new Response(jpeg, { headers: { 'content-type': 'image/jpeg' } });
+  globalThis.createImageBitmap = decoded;
+  t.after(() => Object.assign(globalThis, previous));
   const dispatch = createDispatcher(browser, async () => [adapter]);
   const args = { tabId: 7, adapterId: 'photos', recipeId: 'fetch', inputs: { 'photo-url': photo('P1') } };
   const { outputs } = await dispatch('run', args);
@@ -211,6 +236,17 @@ test('the dispatcher passes media rules to the page and returns a file, gated by
   assert.equal(operations[0].size, 2048);
   assert.deepEqual(operations[0].match, { input: 'photo-url', attribute: 'href', text: photo('P1') });
   await assert.rejects(dispatch('run', { ...args, inputs: {} }), { code: 'INVALID_INPUTS' });
+  // The picture host is part of the site grant: without it, nothing is downloaded.
+  browser.permissions.contains = async ({ origins }) => !origins.some(o => o.startsWith(imageOrigin));
+  await assert.rejects(dispatch('run', args), { code: 'PERMISSION_REQUIRED' });
+  browser.permissions.contains = async () => true;
+  // The tab leaves the album during the download: the picture is discarded.
+  const tabs = browser.tabs;
+  let moved = false;
+  browser.tabs = { async get() { return { id: 7, url: origin + (moved ? '/share/ALBUM2' : album), active: true, status: 'complete' }; } };
+  globalThis.fetch = async () => { moved = true; return new Response(jpeg, { headers: { 'content-type': 'image/jpeg' } }); };
+  await assert.rejects(dispatch('run', args), { code: 'ORIGIN_CHANGED' });
+  browser.tabs = tabs;
   storage[`allow:${origin}:documents`] = false;
   await assert.rejects(dispatch('run', args), { code: 'OPERATION_DISABLED' });
 });

@@ -4,7 +4,7 @@ const fields = {
   navigate: ['path', 'under', 'query'],
   followLink: ['selector'],
   read: ['selector', 'as'],
-  readList: ['selector', 'as', 'attributes', 'waitMs', 'text', 'minRows'],
+  readList: ['selector', 'as', 'attributes', 'waitMs', 'text', 'minRows', 'scroll', 'key'],
   readValue: ['selector', 'as'],
   document: ['selector', 'as'],
   click: ['selector', 'gesture'],
@@ -14,7 +14,7 @@ const fields = {
   assertValues: ['selector', 'input'],
   attach: ['selector', 'input'],
   readAttachment: ['selector', 'as', 'allowedPathPrefix'],
-  readImage: ['selector', 'as', 'size'],
+  readImage: ['selector', 'as', 'size', 'scroll'],
   readFile: ['selector', 'as'],
 };
 const imageSizings = ['google-fife'];
@@ -173,9 +173,14 @@ export function validateRecipe(recipe, adapter) {
         attributes.every(name => typeof name === 'string' &&
           /^(?:aria-(?:label|checked|selected|expanded)|data-(?:eventid|calitemid|datekey|id)|checked|label|href)$/.test(name)), location);
     }
+    // scroll on readImage: find the matched element in a list that renders only rows near the viewport.
+    if (step.op === 'readImage' && step.scroll !== undefined) expect(step.scroll === true && step.match !== undefined, location);
     if (step.op === 'readList') {
       if (step.minRows !== undefined) expect(Number.isInteger(step.minRows) && step.minRows >= 1 && step.minRows <= 500, location);
       if (step.waitMs !== undefined) expect(Number.isInteger(step.waitMs) && step.waitMs >= 0 && step.waitMs <= 8000, location);
+      // scroll: read a list the page renders only near the viewport, keyed by one of its attributes.
+      expect((step.scroll === undefined && step.key === undefined) ||
+        (step.scroll === true && typeof step.key === 'string' && (step.attributes ?? []).includes(step.key)), location);
       if (step.text !== undefined) expect(string(step.text, 160), location);
     }
     if (step.op === 'readAttachment') expect(documentPaths.includes(step.allowedPathPrefix), location);
