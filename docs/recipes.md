@@ -31,7 +31,7 @@ A recipe contains an `id`, `title`, ordered `steps` and optionally `inputs`. Ide
 | `click` | `target` | Click an enabled element. This can submit a transaction. |
 | `document` | `target`, `as` | Extract the selected page region as Markdown. The current path must be within the adapter's `documentPaths`. |
 | `readAttachment` | `target`, `allowedPathPrefix`, `as` | Fetch the target link in the tab's session. The prefix must appear in `documentPaths`. |
-| `readImage` | `target`, `match` with `input` and `"attribute":"href"`, `as`, optional `size` | Fetch the image rendered for one exact link, in the tab's session. The adapter must declare `media`. See [Images](#images). |
+| `readImage` | `target`, `match` with `input` and `"attribute":"href"`, `as`, optional `size` | Download the image rendered for one exact link. The adapter must declare `media`. See [Images](#images). |
 | `readFile` | `as` | Download the file open in the tab, unconverted, from the adapter's declared file host. The adapter must declare `files`. See [Files](#files). |
 | `attach` | `target`, `input` | Set a file input from a JSON object with `name`, `mimeType` and `base64` (up to 384 KiB of input bytes). |
 
@@ -68,7 +68,7 @@ The step needs `"match": {"input": "item-url", "attribute": "href"}`. The input 
 
 Set `size` (256–4096) to request an image bounded by that many pixels on each side. Sizing rewrites the image URL, so the adapter must declare a supported `sizing` scheme. `google-fife` replaces the options after `=` in the last path segment with `=wSIZE-hSIZE-no`. Without `size`, the runtime fetches the rendered URL unchanged.
 
-The page fetches the image with its own cookies, rejects redirects and non-image responses, and limits the image to 8 MiB. The output is `{kind:"file",name,mimeType,base64,width,height}`. The image URL is not returned. A missing link fails with `TARGET_UNAVAILABLE`, a duplicate with `AMBIGUOUS_TARGET`, and a link outside the current page with `PATH_NOT_ALLOWED`. An image from an undeclared origin fails with `MEDIA_NOT_ALLOWED`. No single rendered image, or a failed or non-image download, fails with `IMAGE_UNAVAILABLE`. `readImage` counts as reading documents and attachments in site settings.
+The page only names the exact image. The extension's background downloads it, with the browser's cookies for the image host first and then without, and rejects redirects and non-image responses, limiting the image to 8 MiB. (A page script's download follows the page's cross-site rules even with host permissions, so a browser that blocks third-party cookies could refuse it.) The image hosts in `media.origins` are part of the adapter's site access: Settings lists them under **Site access**, and the user grants each one. The output is `{kind:"file",name,mimeType,base64,width,height}`. The image URL is not returned. A missing link fails with `TARGET_UNAVAILABLE`, a duplicate with `AMBIGUOUS_TARGET`, and a link outside the current page with `PATH_NOT_ALLOWED`. An image from an undeclared origin fails with `MEDIA_NOT_ALLOWED`. No single rendered image, or a failed or non-image download, fails with `IMAGE_UNAVAILABLE`, and the error message says which (for example, "the picture download answered HTTP 403"). A tile with no picture yet is scrolled into view and given up to three seconds. `readImage` counts as reading documents and attachments in site settings.
 
 ## Files
 

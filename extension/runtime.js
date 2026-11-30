@@ -3,6 +3,7 @@ import { adapterGranted, assertSiteOperation, boundAccount, canReadActiveTab, fr
 import { hasOrigin } from './access.js';
 import { readAttachment } from './attachments.js';
 import { FileError, downloadFile } from './files.js';
+import { ImageError, downloadImage } from './media.js';
 import { executeDom } from './dom.js';
 import { RecipeError, originOf, record, validateInputs, validateRecipe } from './schema.js';
 
@@ -186,7 +187,19 @@ async function runStep(browser, tabId, adapter, step, inputs, identity, recipe) 
   } else if (step.op === 'click') {
     await readyTab(browser, tabId, origin);
   } else if (step.op === 'readImage') {
-    return imageOutput(output);
+    // The page named the picture; the background downloads it from the declared media host.
+    let host;
+    try { host = new URL(output?.source).origin; } catch { throw pageError('IMAGE_UNAVAILABLE'); }
+    if (!adapter.media?.origins?.includes(host)) throw pageError('MEDIA_NOT_ALLOWED');
+    await assertPermission(browser, host);
+    let image;
+    try {
+      image = await downloadImage(output.source, adapter.media);
+    } catch (error) {
+      throw error instanceof ImageError ? pageError(error.code, error.reason) : pageError('IMAGE_UNAVAILABLE');
+    }
+    if ((await getTab(browser, tabId)).url !== tab.url) throw pageError('ORIGIN_CHANGED');
+    return imageOutput(image);
   } else if (step.op === 'readAttachment') {
     let result;
     try {

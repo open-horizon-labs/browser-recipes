@@ -175,68 +175,8 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
         }
         source.pathname = [...segments, `${name[1]}=w${size}-h${size}-no`].join('/');
       }
-      const pageUrl = location.href;
-      const types = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
-      const typeOf = reply => (reply.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-      const usable = reply => reply.ok && !reply.redirected && reply.body && types.includes(typeOf(reply));
-      let response;
-      let problem = 'the picture download failed';
-      // With the signed-in session first; then without cookies, since a browser that blocks third-party cookies
-      // can refuse the credentialed request, and Google's image addresses work without them.
-      for (const credentials of ['include', 'omit']) {
-        try {
-          response = await fetch(source.href, {
-            credentials, mode: 'cors', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
-          });
-        } catch {
-          response = undefined;
-          problem = 'the picture download failed (network or cross-site rules)';
-          continue;
-        }
-        if (usable(response)) break;
-        problem = !response.ok ? `the picture download answered HTTP ${response.status}`
-          : `the picture download returned ${typeOf(response) || 'no content type'}`;
-        response = undefined;
-      }
-      if (!response) return fail('IMAGE_UNAVAILABLE', problem);
-      const mimeType = typeOf(response);
-      const reader = response.body.getReader();
-      if (Number(response.headers.get('content-length')) > maxBytes) {
-        await reader.cancel();
-        return fail('OUTPUT_TOO_LARGE');
-      }
-      const chunks = [];
-      let bytes = 0;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        bytes += value.byteLength;
-        if (bytes > maxBytes) {
-          await reader.cancel();
-          return fail('OUTPUT_TOO_LARGE');
-        }
-        chunks.push(value);
-      }
-      if (!bytes) return fail('IMAGE_UNAVAILABLE', 'the picture download was empty');
-      const blob = new Blob(chunks, { type: mimeType });
-      let width;
-      let height;
-      try {
-        const bitmap = await createImageBitmap(blob);
-        ({ width, height } = bitmap);
-        bitmap.close();
-      } catch {
-        return fail('IMAGE_UNAVAILABLE', 'the picture could not be decoded');
-      }
-      if (location.href !== pageUrl) return fail('ORIGIN_CHANGED');
-      const denied = checkScope();
-      if (denied) return denied;
-      const data = new Uint8Array(await blob.arrayBuffer());
-      const parts = [];
-      for (let offset = 0; offset < data.length; offset += 16_384) {
-        parts.push(String.fromCharCode(...data.subarray(offset, offset + 16_384)));
-      }
-      return success({ mimeType, base64: btoa(parts.join('')), width, height });
+      // The extension's background downloads it (see media.js); the page only names the exact picture.
+      return success({ source: source.href });
     }
 
     if (op === 'inspect') {
