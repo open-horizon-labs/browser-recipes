@@ -82,8 +82,14 @@ export async function resolveConnection(browser, adapters, role, tabId, recipe) 
     if (matches.length > 1) fail('TAB_REQUIRED', 'Choose which app tab to use for this run.');
     ({tab, adapter} = matches[0]);
   }
-  const needsAuth = tabState(adapter, tab) !== 'app' || await inspectApp(browser, adapter, tab, undefined, recipe);
-  return {adapterId:adapter.id, tabId:tab.id, needsAuth};
+  const connection = {adapterId:adapter.id, tabId:tab.id};
+  try {
+    const needsAuth = tabState(adapter, tab) !== 'app' || await inspectApp(browser, adapter, tab, undefined, recipe);
+    return {...connection, needsAuth};
+  } catch (error) {
+    if (error.code !== 'ACCOUNT_UNAVAILABLE') throw error;
+    return {...connection, needsAccountReview:true};
+  }
 }
 
 function recipePage(tab, entryPath, accountPrefix) {

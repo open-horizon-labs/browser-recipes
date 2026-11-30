@@ -107,11 +107,8 @@ async function verifyCalendarRoute({ browser, extensionOrigin, fixtures, active 
     const activeBefore = await active();
     const sourcePicker = runner.locator('#tab-source');
     const destinationPicker = runner.locator('#tab-destination');
-    assert.equal(await sourcePicker.inputValue(), '');
-    assert.equal(await destinationPicker.inputValue(), '');
-    assert.equal(await runner.locator('#execute-step').count(), 0);
-    await sourcePicker.selectOption({ index: 1 });
-    await destinationPicker.selectOption({ index: 1 });
+    assert.ok(await sourcePicker.inputValue());
+    assert.ok(await destinationPicker.inputValue());
     assert.notEqual(await sourcePicker.inputValue(), await destinationPicker.inputValue());
     await runner.locator('#advance').click();
     const reviewed = runner.locator('#review-inputs');
@@ -215,8 +212,7 @@ async function verifyHeadlines({ browser, extensionOrigin, fixtures, active }) {
     await selectWorkflow(runner, 'compare-hacker-news');
     const before = await active();
     const picker = runner.locator('#tab-news');
-    assert.equal(await picker.inputValue(), '');
-    await picker.selectOption({ index: 1 });
+    assert.ok(await picker.inputValue());
     await runner.locator('#advance').click();
     await runner.getByText('All workflow steps are complete.').waitFor();
     assert.equal(new URL(page.url()).pathname, '/newest');
@@ -300,8 +296,8 @@ async function verifyRecipeEdits({browser,extensionOrigin,fixtures,active}) {
     await runner.goto(extensionOrigin + '/agent.html');
     await selectWorkflow(runner,'outlook-to-google-calendar');
     const front = await active();
-    await runner.locator('#tab-source').selectOption({index:1});
-    await runner.locator('#tab-destination').selectOption({index:1});
+    assert.ok(await runner.locator('#tab-source').inputValue());
+    assert.ok(await runner.locator('#tab-destination').inputValue());
     await runner.locator('#review-recipes').check();
     await runner.locator('#execute-step').click();
     const current = runner.locator('#current');

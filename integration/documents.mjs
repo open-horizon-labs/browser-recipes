@@ -74,7 +74,7 @@ async function browserDocument(extensionOrigin, expectedFileName) {
   const page = await browser.newPage();
   await page.goto(origin);
   const runner = await workflow(extensionOrigin, 'review-invoice-fields');
-  await runner.locator('#tab-document').selectOption({ index: 1 });
+  assert.ok(await runner.locator('#tab-document').inputValue());
   await runner.locator('#advance').click();
   await choose(runner, /Example Lighting/);
   await runner.locator('#advance').click();

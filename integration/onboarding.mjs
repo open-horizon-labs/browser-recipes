@@ -31,6 +31,7 @@ try {
   await app.bringToFront();
   await app.goto('chrome-extension://'+id+'/runner.html');
   await app.getByRole('link',{name:'Browse workflows'}).click();
+  await app.locator('#community-kind').selectOption('workflow');
   const title = 'Copy Outlook events to Google Calendar';
   await app.getByRole('button',{name:'Install '+title}).click();
   await app.getByRole('link',{name:'Set up '+title}).click();
@@ -42,8 +43,8 @@ try {
     await app.getByRole('button',{name:'Grant access to '+origin,exact:true}).click();
     await app.getByText('Site access granted.',{exact:true}).waitFor();
   }
-  await app.locator('#tab-source').selectOption({index:1});
-  await app.locator('#tab-destination').selectOption({index:1});
+  assert.ok(await app.locator('#tab-source').inputValue());
+  assert.ok(await app.locator('#tab-destination').inputValue());
   await start.click();
   await app.getByLabel('First day shown').fill('2027-02-01');
   await app.getByLabel('Last day shown').fill('2027-02-07');

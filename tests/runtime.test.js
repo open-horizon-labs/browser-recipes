@@ -248,3 +248,23 @@ test('an active app page allows an in-place read without relaxing the background
   tabs[0].url = adapter.origin + '/other';
   await assert.rejects(dispatch('run',args),{code:'ACTIVE_TAB'});
 });
+
+test('bounded calendar reads switch Day to Week in the selected account and preserve a dated Week view', async () => {
+  const { browser, tabs } = mockBrowser();
+  const recipe = {
+    id:'week', title:'Read week', calendarRange:true, entryPath:'/calendar/r/week', accountPrefix:'/calendar/u/',
+    inputs:{'first-day':{type:'string'},'last-day':{type:'string'}},
+    steps:[{op:'read',selector:'h1',as:'range'},{op:'readList',selector:'.event',as:'events'}],
+  };
+  const dispatch = createDispatcher(browser, async () => [{...adapter,recipes:[recipe]}]);
+  const scoped = adapter.origin + '/calendar/u/2/r/';
+  browser.scripting.executeScript = async ({args:[operation]}) => {
+    assert.match(tabs[0].url, /\/u\/2\/r\/week(?:\/|$)/);
+    return [{result:{ok:true,value:operation.op === 'read' ? 'Week of November 29, 2026' : []}}];
+  };
+  for (const [from,to] of [['day','week'],['week/2026/11/29','week/2026/11/29']]) {
+    tabs[0].url = scoped + from;
+    await dispatch('run',request({recipeId:'week',inputs:{'first-day':'2026-11-29','last-day':'2026-12-05'}}));
+    assert.equal(tabs[0].url,scoped + to);
+  }
+});

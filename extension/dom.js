@@ -20,7 +20,28 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
       visible(element) && getComputedStyle(element).opacity !== '0');
   }
 
+  // Some account widgets populate the current email before opening their flyout.
+  // Only trust a collapsed panel explicitly owned by its visible account button.
+  function collapsedEmail() {
+    if (!identity?.reveal || identity.format !== 'email' || identity.attribute) return null;
+    const triggers = shown(identity.reveal.trigger);
+    const panels = document.querySelectorAll(identity.reveal.panel);
+    if (triggers.length !== 1 || panels.length !== 1) return null;
+    const [trigger] = triggers, [panel] = panels;
+    if (trigger.getAttribute('aria-expanded') !== 'false' ||
+        trigger.ariaControlsElements?.length !== 1 || trigger.ariaControlsElements[0] !== panel) return null;
+    const nodes = document.querySelectorAll(identity.selector);
+    if (nodes.length !== 1) return null;
+    const [node] = nodes;
+    if (!(node instanceof HTMLElement) || !panel.contains(node) || node.childElementCount ||
+        node.isContentEditable || node.matches('input,textarea,script,style,template')) return null;
+    const value = node.textContent.trim();
+    return value.length <= 512 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value) ? value.toLowerCase() : null;
+  }
+
   function accountValue() {
+    const collapsed = collapsedEmail();
+    if (collapsed) return collapsed;
     const nodes = shown(identity.selector);
     if (nodes.length !== 1 || nodes[0].matches('input,textarea,[contenteditable]')) return null;
     const value = (identity.attribute ? nodes[0].getAttribute(identity.attribute) : nodes[0].innerText)?.trim();
@@ -52,7 +73,7 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
   if (outside) return outside;
   let opened = false;
   try {
-    if (identity?.reveal && !shown(identity.reveal.panel).length) {
+    if (identity?.reveal && !shown(identity.reveal.panel).length && !collapsedEmail()) {
       const triggers = shown(identity.reveal.trigger);
       if (triggers.length !== 1) return fail('ACCOUNT_UNAVAILABLE');
       triggers[0].click();
@@ -60,7 +81,7 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
       const until = Date.now() + 2500;
       while (Date.now() < until && !accountValue()) await new Promise(resolve => setTimeout(resolve, 50));
     }
-    if (identity?.reveal && shown(identity.reveal.panel).length !== 1) return fail('ACCOUNT_UNAVAILABLE');
+    if (identity?.reveal && shown(identity.reveal.panel).length !== 1 && !collapsedEmail()) return fail('ACCOUNT_UNAVAILABLE');
     const denied = checkScope();
     if (denied) return denied;
     if (op === 'identify') return success(accountValue());

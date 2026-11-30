@@ -247,6 +247,18 @@ export function createDispatcher(browser, loadCatalog) {
     let index = 0;
     try {
       const bounds = recipe.calendarRange && requestedRange(inputs);
+      if (bounds && recipe.entryPath) {
+        const tab = await readyTab(browser, tabId, adapter.origin);
+        const current = new URL(tab.url).pathname;
+        const prefix = recipe.accountPrefix;
+        const base = prefix?.slice(0, -1).replace(/[^/]+$/, '');
+        const under = prefix && current.startsWith(prefix) ? prefix : undefined;
+        const path = under ? '/' + recipe.entryPath.slice(base.length) : recipe.entryPath;
+        const entry = under ? under + current.slice(under.length).split('/')[0] + path : path;
+        if (current !== entry && !current.startsWith(entry.replace(/\/$/, '') + '/')) {
+          await runStep(browser, tabId, adapter, {op:'navigate', path, under}, inputs, identity, recipe);
+        }
+      }
       let ranged;
       for (const [offset, step] of recipe.steps.entries()) {
         index = offset;

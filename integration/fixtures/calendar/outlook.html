@@ -2,11 +2,11 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>Outlook fixture week</title>
-<div id="owa-me-control-container"><button aria-label="Fixture source account">Source Account</button></div>
+<div id="owa-me-control-container"><button aria-label="Fixture source account" aria-controls="mectrl_main_body" aria-expanded="false">Source Account</button></div>
 <div id="mectrl_main_body" hidden><span id="mectrl_currentAccount_secondary">source@example.test</span></div>
 <script>
   const panel = document.querySelector('#mectrl_main_body');
-  document.querySelector('#owa-me-control-container button').onclick = () => { panel.hidden = false; };
+  document.querySelector('#owa-me-control-container button').onclick = () => { throw new Error('Account check opened the fixture menu'); };
   panel.onkeydown = event => { if (event.key === 'Escape') panel.hidden = true; };
 </script>
 <main role="main">

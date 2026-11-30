@@ -1,7 +1,7 @@
 import { runConnector } from './connector.js';
 import { proposeEdits } from './recipe-edit.js';
 import { record, RecipeError } from './schema.js';
-import { executeTransform, workflowInputs } from './workflow.js';
+import { executeTransform, workflowFieldSpecs, workflowInputs } from './workflow.js';
 import { agentDocumentInputs } from './workflow-documents.js';
 import { canWrite, checkpointSummary, currentItem, mapItemInputs, updateCheckpoint, writeItems } from './write-session.js';
 
@@ -24,6 +24,7 @@ function fieldsFor(specs, submitted) {
       if (typeof value !== 'boolean') throw invalid('Choose a checkbox value for ' + spec.label + '.');
     } else {
       if (typeof value !== 'string' || (spec.required !== false && !value.trim())) throw invalid('Complete ' + spec.label + '.');
+      if (spec.type === 'select' && !spec.options.includes(value)) throw invalid('Choose an available ' + spec.label + '.');
       if (spec.type === 'date' && value && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000') ||
           !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value)) {
         throw invalid('Enter a valid date for ' + spec.label + '.');
@@ -105,7 +106,7 @@ async function reviewInputs({ ask, enabled, inputs, spec, tabId, item, suffix })
   return { data: proposed, modified: edits.length > 0 };
 }
 
-async function driveWrites({ step, inputs, fields, tabId, state, ask, save, executeRecipe, reviewRecipes }) {
+async function driveWrites({ step, inputs, fields, spec, tabId, state, ask, save, executeRecipe, reviewRecipes }) {
   const { repeat } = step;
   const items = repeat ? writeItems(state.items, repeat) : [{ label: step.label }];
   let write = state.write ?? {
@@ -114,7 +115,6 @@ async function driveWrites({ step, inputs, fields, tabId, state, ask, save, exec
     checks: items.map(() => 0),
     audits: items.map(() => null),
   };
-  const spec = step.fields ?? {};
   let completedFields = fields;
   const store = async () => save({ pending: true, fields: repeat ? fields : completedFields, write });
   for (let index = currentItem(write); index !== -1; index = currentItem(write)) {
@@ -217,7 +217,7 @@ export async function driveWorkflow({
       await checkpoint(step, state);
       results.set(step.id, state);
     };
-    const specs = step.fields ?? {};
+    const specs = workflowFieldSpecs(step, results);
     let fields = prior?.fields;
     if (fields === undefined) {
       let supplied = lookup(initialInputs, step.id) ?? {};
@@ -240,7 +240,7 @@ export async function driveWorkflow({
         } else if (step.effect === 'write') {
           const items = step.repeat ? workflowInputs({ inputs: { items: step.repeat.items } }, results).items : undefined;
           const write = await driveWrites({
-            step, inputs, fields, tabId, state: { ...prior, items }, ask, save, executeRecipe, reviewRecipes,
+            step, inputs, fields, spec: specs, tabId, state: { ...prior, items }, ask, save, executeRecipe, reviewRecipes,
           });
           ({ value, audit } = write);
           fields = write.fields ?? fields;
