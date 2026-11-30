@@ -4,11 +4,7 @@ See which meetings on your Outlook work calendar are missing from Google Calenda
 
 ## Install the extension once
 
-> **Not available yet.** Browser Recipes will be installed from the Chrome Web Store, and it isn't published there yet. There is no install link until it is. [Release status](chrome-web-store.md) Contributors can load a development build. [Contributor setup](../CONTRIBUTING.md#load-a-development-build)
-
-Once the listing is published:
-
-1. In Chrome, or another Chromium browser that installs from the Chrome Web Store, open the profile where you use Outlook and Google Calendar. Open the Browser Recipes store page and choose **Add to Chrome**.
+1. In Chrome, or another Chromium browser that installs from the Chrome Web Store, open the profile where you use Outlook and Google Calendar. Open the [Browser Recipes store page](https://chromewebstore.google.com/detail/browser-recipes/lgddpblpdcbipdfbpnchigiiphakkohd) and choose **Add to Chrome**.
 2. Review the permissions Chrome shows and confirm. The extension starts with no site access. You grant each site later, from Settings.
 3. Pin **Browser Recipes** in the browser’s Extensions menu so you can open the runner from the toolbar. Chrome keeps it updated.
 

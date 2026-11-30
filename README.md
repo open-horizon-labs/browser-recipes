@@ -8,9 +8,7 @@ This repo contains the extension, recipe interpreter, and CLI. The companion cat
 
 ## Get started
 
-> **Not available to install yet.** Browser Recipes will be installed from the Chrome Web Store in Chrome or another Chromium browser. It isn't published there yet, so there is no install link. [Release status](docs/chrome-web-store.md) Contributors can load a development build. [Contributor setup](CONTRIBUTING.md#load-a-development-build)
-
-Once the listing is published:
+Browser Recipes is in the Chrome Web Store as an unlisted extension, for Chrome and other Chromium browsers: [install Browser Recipes](https://chromewebstore.google.com/detail/browser-recipes/lgddpblpdcbipdfbpnchigiiphakkohd).
 
 1. Install **Browser Recipes** from the Chrome Web Store. [Extension setup](docs/getting-started.md)
 2. Open **Settings → Browse community catalog**, install a recipe or workflow, and grant access to the sites it uses.

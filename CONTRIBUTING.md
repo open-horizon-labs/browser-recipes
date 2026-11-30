@@ -4,7 +4,7 @@ Send app adapters, recipes, and workflows to the [Browser Recipes Catalog](https
 
 ## Load a development build
 
-This section is for contributors testing the runtime. It isn't an install path for users. Users install from the Chrome Web Store once the listing is published. [Release status](docs/chrome-web-store.md)
+This section is for contributors testing the runtime. It isn't an install path for users. Users install from the [Chrome Web Store](https://chromewebstore.google.com/detail/browser-recipes/lgddpblpdcbipdfbpnchigiiphakkohd).
 
 Use a Chromium-based desktop browser that allows unpacked extensions. Either build from source, or download the **browser-recipes-chromium** artifact from the latest successful [Desktop CLI run on `main`](https://github.com/open-horizon-labs/browser-recipes/actions/workflows/cli.yml?query=branch%3Amain+event%3Apush+is%3Asuccess). Only pushes to `main` and `v*` tags publish that artifact. A tag build is named `browser-recipes-chromium-<tag>`. GitHub requires sign-in to download it and deletes it after 90 days. To build from source, use Git, Node.js 22.13 or later, and npm. In a POSIX shell (Git Bash on Windows), run:
 

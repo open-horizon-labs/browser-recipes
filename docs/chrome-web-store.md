@@ -1,6 +1,6 @@
 # Chrome Web Store release
 
-**Status: not published.** Browser Recipes has no Chrome Web Store listing, so there is no store install link yet. Until there is one, people who aren't developers can't install the extension the normal way. The development build in [CONTRIBUTING.md](../CONTRIBUTING.md#load-a-development-build) is for contributors only.
+**Status: published, unlisted.** [Browser Recipes in the Chrome Web Store](https://chromewebstore.google.com/detail/browser-recipes/lgddpblpdcbipdfbpnchigiiphakkohd), item ID `lgddpblpdcbipdfbpnchigiiphakkohd`. Version 0.1.0 is published. 0.2.0 (readFile, and the Google Docs and Google Drive recipes) was submitted on 2026-11-30 and publishes automatically when approved. The development build in [CONTRIBUTING.md](../CONTRIBUTING.md#load-a-development-build) is for contributors only.
 
 The listing is for the general Browser Recipes extension, not for one site or workflow. It installs the runtime with no site access, and users then add recipes from Settings: the reviewed included recipes, the community catalog, or a file. Every user-facing install instruction points to this one listing.
 
