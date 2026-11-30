@@ -14,8 +14,11 @@ WINDOWS = sys.platform == "win32"
 
 def private_directory():
     if WINDOWS:
-        path = Path(os.environ["LOCALAPPDATA"]) / "Browser Recipes"
-        path.mkdir(exist_ok=True)
+        # In the user folder, not AppData: a process inside a packaged (MSIX) app, such as an agent started by
+        # Claude for Windows, writes AppData to a private copy, while the host Chrome starts uses the real one.
+        # The two would never find each other's pipe key.
+        path = Path(os.environ["USERPROFILE"]) / ".browser-recipes"
+        path.mkdir(parents=True, exist_ok=True)
         return path
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     path = Path(runtime) / "tab-recipes" if runtime else Path("/tmp") / f"tab-recipes-{os.getuid()}"
@@ -24,6 +27,23 @@ def private_directory():
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise PermissionError(f"Expected a private directory owned by the current user: {path}")
     return path
+
+
+def packaged():
+    """True inside a packaged (MSIX) app's container, where Windows keeps writes to AppData and the registry in a
+    private copy that Chrome never reads."""
+    override = os.environ.get("BROWSER_RECIPES_TEST_PACKAGED")
+    if override is not None:
+        return override == "1"
+    if not WINDOWS:
+        return False
+    import ctypes
+    length = ctypes.c_uint32(0)
+    try:
+        result = ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(length), None)
+    except (AttributeError, OSError):
+        return False
+    return result != 15700  # APPMODEL_ERROR_NO_PACKAGE
 
 
 @contextmanager
