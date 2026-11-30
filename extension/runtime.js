@@ -156,9 +156,15 @@ async function runStep(browser, tabId, adapter, step, inputs, identity, recipe) 
     if (adapter.frame || !adapter.files) throw pageError('UNSUPPORTED_CONTROL');
     await assertPermission(browser, adapter.files.origin);
     if (expected) await inject(browser,tabId,{...context,op:'identity'},target);
+    // A listed file: the page confirms the caller's exact ID is on an element the recipe names.
+    const listed = step.match ? await inject(browser, tabId, {
+      ...context, op: 'readFile', selector: step.selector ?? adapter.targets?.[step.target],
+      match: { ...step.match, text: inputs[step.match.input] },
+    }, target) : undefined;
+    if (step.match && listed !== inputs[step.match.input]) throw pageError('TARGET_UNAVAILABLE');
     let file;
     try {
-      file = await downloadFile(adapter.files, tab.url);
+      file = await downloadFile(adapter.files, tab.url, globalThis.fetch, listed);
     } catch (error) {
       throw pageError(error instanceof FileError ? error.code : 'FILE_UNAVAILABLE');
     }

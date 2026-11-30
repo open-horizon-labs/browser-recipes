@@ -2,7 +2,8 @@
 //
 // The adapter's `files` block names one HTTPS origin and path, the page paths a file ID may come from,
 // and the download query. The runtime builds the address only from the open page's own path, so a
-// recipe can fetch the open file and nothing else.
+// recipe can fetch the open file and nothing else. With `item`, the file ID instead comes from one
+// element on the open page (a file listed in a folder), which the page step found by the caller's exact ID.
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const placeholder = /\{([a-z][a-z0-9-]{0,31})\}/g;
@@ -22,19 +23,21 @@ function segments(template) {
 }
 
 // The download address for the page, or null when the page path matches none of the declared templates.
-export function fileUrl(files, pageUrl) {
+// `listed` is the file ID read from the page when the adapter declares `item`.
+export function fileUrl(files, pageUrl, listed) {
   let page;
   try { page = new URL(pageUrl); } catch { return null; }
+  if ((files.item !== undefined) !== (listed !== undefined) || (listed !== undefined && !value.test(listed))) return null;
   if (/%/.test(page.pathname)) return null;
   const path = page.pathname.split('/');
   for (const template of files.pages) {
     const { parts, prefix } = segments(template);
     if (prefix ? path.length <= parts.length : path.length !== parts.length) continue;
-    const values = { ...(files.defaults ?? {}) };
+    const values = { ...(files.defaults ?? {}), ...(files.item ? { [files.item]: listed } : {}) };
     const matched = parts.every((part, index) => {
       const name = /^\{([a-z][a-z0-9-]{0,31})\}$/.exec(part);
       if (!name) return part === path[index];
-      if (!value.test(path[index])) return false;
+      if (!value.test(path[index]) || name[1] === files.item) return false;
       values[name[1]] = path[index];
       return true;
     });
@@ -69,8 +72,8 @@ export function fileName(header) {
 
 // Fetch with the browser's own cookies for the declared host. Redirects, HTML pages (sign-in,
 // warnings, errors), empty bodies and files over 8 MiB fail; nothing is converted.
-export async function downloadFile(files, pageUrl, fetchImpl = globalThis.fetch) {
-  const url = fileUrl(files, pageUrl);
+export async function downloadFile(files, pageUrl, fetchImpl = globalThis.fetch, listed = undefined) {
+  const url = fileUrl(files, pageUrl, listed);
   if (!url) throw new FileError('PATH_NOT_ALLOWED');
   let response;
   try {

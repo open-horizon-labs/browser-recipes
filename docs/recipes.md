@@ -86,6 +86,27 @@ The runtime matches the tab's path against `pages`, in order. A `{name}` segment
 
 The extension's background fetches the file with the browser's cookies for `files.origin`. That origin is part of the adapter's site access, so granting the adapter grants it too. The fetch rejects redirects, responses from another origin, HTML pages such as a sign-in or error page, empty files and files over 8 MiB. Nothing is converted. The output is `{kind:"file",name,mimeType,base64}`, with `name` taken from the response's `Content-Disposition`. If the tab moves to another page during the download, the run fails with `ORIGIN_CHANGED` and the bytes are discarded. A page outside the templates fails with `PATH_NOT_ALLOWED`, a refused or non-file response with `FILE_UNAVAILABLE`, and a file over the limit with `OUTPUT_TOO_LARGE`. `readFile` counts as reading documents and attachments in site settings, for the adapter's origin and for `files.origin`.
 
+### Files listed on the page
+
+A folder view lists many files, so the open page isn't the file. Declare `item` in `files` to name the query value that comes from the page instead of the path. A `readFile` step for such an adapter must name a target and match one caller input exactly against `data-id`:
+
+```json
+"files": {
+  "origin": "https://download.example.com",
+  "path": "/download",
+  "item": "id",
+  "pages": ["/drive/folders/{folder}", "/drive/u/{user}/folders/{folder}", "/drive/my-drive"],
+  "query": { "id": "{id}", "account": "{user}" },
+  "defaults": { "user": "0" }
+}
+```
+
+```json
+{ "op": "readFile", "target": "files", "match": { "input": "file-id", "attribute": "data-id" }, "as": "file" }
+```
+
+The page step finds visible elements under the target whose `data-id` equals the input, and returns only that ID. Several matches with the same ID, such as a row and a cell inside it, count as one file. If the page doesn't list that ID, the run fails with `TARGET_UNAVAILABLE` and nothing is fetched. The background then builds the address from the declared host as above, with `item` filled from the page and the other values from the path or `defaults`. `item` can't also appear in a page template or `defaults`, and with `item` set, a template may be a plain path with no values. To show the caller which IDs exist, use `readList` with `attributes: ["data-id"]`.
+
 ## Included recipes
 
 `extension/included.json` lists reviewed catalog definitions that ship with the extension. Settings shows them under **Community catalog** before any network request, marked **Included**. Nothing is installed or granted until the user chooses **Install**, then grants the site under **Site access**. When the community catalog loads, an included adapter replaces the community copy with the same ID, because the included copy is known to run on this extension version. `catalog.json`, the set of always-installed definitions, stays empty.
