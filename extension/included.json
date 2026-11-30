@@ -68,6 +68,139 @@
           ]
         }
       ]
+    },
+    {
+      "id": "google-docs",
+      "title": "Google Docs, Sheets and Slides",
+      "origin": "https://docs.google.com",
+      "auth": {
+        "entryPath": "/",
+        "origins": [
+          "https://accounts.google.com"
+        ]
+      },
+      "paths": [
+        "/spreadsheets/",
+        "/document/",
+        "/presentation/"
+      ],
+      "files": {
+        "origin": "https://drive.usercontent.google.com",
+        "path": "/download",
+        "pages": [
+          "/spreadsheets/d/{id}/",
+          "/spreadsheets/u/{user}/d/{id}/",
+          "/document/d/{id}/",
+          "/document/u/{user}/d/{id}/",
+          "/presentation/d/{id}/",
+          "/presentation/u/{user}/d/{id}/"
+        ],
+        "query": {
+          "id": "{id}",
+          "export": "download",
+          "authuser": "{user}"
+        },
+        "defaults": {
+          "user": "0"
+        }
+      },
+      "recipes": [
+        {
+          "id": "download-original-file",
+          "title": "Download the original Office file open in Google Docs, Sheets or Slides",
+          "kind": "get",
+          "effect": "read",
+          "steps": [
+            {
+              "op": "readFile",
+              "as": "file"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "google-drive",
+      "title": "Google Drive",
+      "origin": "https://drive.google.com",
+      "auth": {
+        "entryPath": "/drive/my-drive",
+        "origins": [
+          "https://accounts.google.com"
+        ]
+      },
+      "paths": [
+        "/drive/"
+      ],
+      "targets": {
+        "listed-files": "[role=\"row\"][data-id]"
+      },
+      "files": {
+        "origin": "https://drive.usercontent.google.com",
+        "path": "/download",
+        "item": "id",
+        "pages": [
+          "/drive/folders/{folder}",
+          "/drive/u/{user}/folders/{folder}",
+          "/drive/my-drive",
+          "/drive/u/{user}/my-drive",
+          "/drive/home",
+          "/drive/u/{user}/home",
+          "/drive/recent",
+          "/drive/u/{user}/recent"
+        ],
+        "query": {
+          "id": "{id}",
+          "export": "download",
+          "authuser": "{user}"
+        },
+        "defaults": {
+          "user": "0"
+        }
+      },
+      "recipes": [
+        {
+          "id": "download-listed-file",
+          "title": "Download one file shown in the open Google Drive folder, unconverted",
+          "kind": "get",
+          "effect": "read",
+          "inputs": {
+            "file-id": {
+              "type": "string",
+              "required": true
+            }
+          },
+          "steps": [
+            {
+              "op": "readFile",
+              "target": "listed-files",
+              "match": {
+                "input": "file-id",
+                "attribute": "data-id"
+              },
+              "as": "file"
+            }
+          ]
+        },
+        {
+          "id": "list-folder-files",
+          "title": "List the files shown in the open Google Drive folder",
+          "kind": "list",
+          "effect": "read",
+          "steps": [
+            {
+              "op": "readList",
+              "target": "listed-files",
+              "attributes": [
+                "data-id"
+              ],
+              "minRows": 1,
+              "waitMs": 4000,
+              "as": "files"
+            }
+          ]
+        }
+      ]
     }
   ],
   "workflows": []

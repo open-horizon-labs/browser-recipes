@@ -11,13 +11,22 @@ const defaults = { adapters: await read('../extension/catalog.json'), workflows:
 const empty = { adapters: [], workflows: [] };
 const photos = included.adapters.find(adapter => adapter.id === 'google-photos');
 
-test('ships only the reviewed, generic Google Photos album readers, and installs nothing by default', async () => {
+test('ships only reviewed, generic read-only recipes, and installs nothing by default', async () => {
   assert.deepEqual(defaults.adapters, [], 'bundled defaults stay empty, so nothing is active without the user');
-  assert.deepEqual(included.adapters.map(a => a.id), ['google-photos']);
+  assert.deepEqual(included.adapters.map(a => a.id), ['google-photos', 'google-docs', 'google-drive']);
   assert.deepEqual(included.workflows, []);
   assert.deepEqual(photos.recipes.map(r => [r.id, r.effect]).sort(),
     [['fetch-shared-album-photo', 'read'], ['list-shared-album-photos', 'read']]);
   assert.ok(photos.recipes.every(recipe => recipe.steps.every(step => ['readList', 'readImage'].includes(step.op))));
+  const docs = included.adapters.find(adapter => adapter.id === 'google-docs');
+  const drive = included.adapters.find(adapter => adapter.id === 'google-drive');
+  assert.deepEqual(docs.recipes.map(r => [r.id, r.effect]), [['download-original-file', 'read']]);
+  assert.deepEqual(drive.recipes.map(r => [r.id, r.effect]).sort(),
+    [['download-listed-file', 'read'], ['list-folder-files', 'read']]);
+  for (const adapter of [docs, drive]) {
+    assert.equal(adapter.files.origin, 'https://drive.usercontent.google.com', 'files come only from Drive\'s download host');
+    assert.ok(adapter.recipes.every(recipe => recipe.steps.every(step => ['readList', 'readFile'].includes(step.op))));
+  }
   const text = await readFile(new URL('../extension/included.json', import.meta.url), 'utf8');
   assert.doesNotMatch(text, /AF1Qip|AP1Gcz|[A-Za-z0-9_-]{40,}/, 'no album, photo or media identifiers');
   assert.doesNotMatch(text, /@|fairy|goodmother/i, 'no account or project details');
@@ -79,7 +88,8 @@ test('included definitions take precedence over community copies and other commu
     { id: 'news', title: 'News', origin: 'https://news.example.test', recipes: [] },
   ], workflows: [] };
   const merged = mergeSources(included, community);
-  assert.deepEqual(merged.adapters.map(a => [a.id, a.title]), [['google-photos', 'Google Photos'], ['news', 'News']]);
+  assert.deepEqual(merged.adapters.map(a => [a.id, a.title]), [['google-photos', 'Google Photos'],
+    ['google-docs', 'Google Docs, Sheets and Slides'], ['google-drive', 'Google Drive'], ['news', 'News']]);
   const items = communityItems(merged, included);
   assert.equal(items.find(i => i.adapter?.id === 'news').included, false);
 });
@@ -118,7 +128,8 @@ test('Settings shows included recipes without a network request, and Install onl
   assert.equal(nodes.get('community-controls').hidden, false);
   assert.equal(nodes.get('community-kind').value, 'adapter');
   const rows = nodes.get('community-results').children;
-  assert.equal(rows.length, 1);
+  assert.deepEqual(rows.map(row => row.children[0].children[0].textContent),
+    ['Google Photos', 'Google Docs, Sheets and Slides', 'Google Drive']);
   const [text, button] = rows[0].children;
   assert.equal(text.children[0].tag, 'span', 'included items do not link to an unpublished catalog path');
   assert.equal(button.textContent, 'Install');
@@ -148,5 +159,5 @@ test('Browse merges the community catalog after the included recipes', async t =
   await nodes.get('browse-community').onclick();
   await refresh.ready;
   const titles = nodes.get('community-results').children.map(row => row.children[0].children[0].textContent);
-  assert.deepEqual(titles, ['Google Photos', 'News']);
+  assert.deepEqual(titles, ['Google Photos', 'Google Docs, Sheets and Slides', 'Google Drive', 'News']);
 });
