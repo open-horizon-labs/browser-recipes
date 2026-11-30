@@ -34,10 +34,11 @@ const errors = {
   VALUE_REJECTED: 'The control rejected the supplied value.',
 };
 
-function pageError(code) {
-  return Object.hasOwn(errors, code)
-    ? new RecipeError(code, errors[code])
-    : new RecipeError('SCRIPT_FAILED', errors.SCRIPT_FAILED);
+function pageError(code, reason) {
+  if (!Object.hasOwn(errors, code)) return new RecipeError('SCRIPT_FAILED', errors.SCRIPT_FAILED);
+  // A reason is a short fixed phrase from dom.js saying which check failed; it never carries page content.
+  const detail = typeof reason === 'string' && /^[a-z0-9 ,()'-]{1,120}$/i.test(reason) ? ` (${reason})` : '';
+  return new RecipeError(code, errors[code] + detail);
 }
 
 function wait(ms) {
@@ -85,7 +86,7 @@ async function inject(browser, tabId, operation, target = { tabId }) {
     if (originOf(tab.pendingUrl || tab.url) !== operation.origin) throw pageError('ORIGIN_CHANGED');
     throw pageError('SCRIPT_FAILED');
   }
-  if (!result?.ok) throw pageError(result?.code);
+  if (!result?.ok) throw pageError(result?.code, result?.reason);
   return result.value;
 }
 

@@ -1,6 +1,7 @@
 // Chromium serializes this function into the isolated world of the selected document.
 export async function executeDom({ origin, paths, identity, expected, op, at, commit, gesture, selector, input, text, match, attribute, documentPaths, attributes = [], minRows, waitMs = 0, media, size, scroll = false, key }) {
-  const fail = code => ({ ok: false, code });
+  // reason: a short, fixed phrase saying which check failed (no page content), shown with the error.
+  const fail = (code, reason) => (reason ? { ok: false, code, reason } : { ok: false, code });
   const success = value => ({ ok: true, value });
   if (location.origin !== origin) return fail('ORIGIN_CHANGED');
 
@@ -134,22 +135,34 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
           !linked.pathname.startsWith(parent) || linked.pathname.length === parent.length) {
         return fail('PATH_NOT_ALLOWED');
       }
-      const sources = new Set();
-      const nodes = [link, ...link.querySelectorAll('*')];
-      if (nodes.length > 64) return fail('IMAGE_UNAVAILABLE');
-      for (const node of nodes) {
-        if (node.localName === 'img') {
-          const src = node.currentSrc || node.src;
-          if (src) sources.add(src);
+      const collect = () => {
+        const sources = new Set();
+        const nodes = [link, ...link.querySelectorAll('*')];
+        if (nodes.length > 64) return { problem: 'the photo tile has too many parts' };
+        for (const node of nodes) {
+          if (node.localName === 'img') {
+            const src = node.currentSrc || node.src;
+            if (src) sources.add(src);
+          }
+          // Gradient overlays are not image sources. A node may contribute at most one URL layer.
+          const layers = [...(getComputedStyle(node).backgroundImage || '').matchAll(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|([^\s"'()]+))\s*\)/g)];
+          if (layers.length > 1) return { problem: 'the photo tile shows several images' };
+          if (layers.length === 1) sources.add(layers[0][1] ?? layers[0][2]);
         }
-        // Gradient overlays are not image sources. A node may contribute at most one URL layer.
-        const layers = [...(getComputedStyle(node).backgroundImage || '').matchAll(/url\(\s*(?:"((?:[^"\\]|\\.)*)"|([^\s"'()]+))\s*\)/g)];
-        if (layers.length > 1) return fail('IMAGE_UNAVAILABLE');
-        if (layers.length === 1) sources.add(layers[0][1] ?? layers[0][2]);
+        if (sources.size > 1) return { problem: 'the photo tile shows several images' };
+        return sources.size ? { src: [...sources][0] } : null;
+      };
+      // A lazily loaded grid sets a tile's picture only once it's on screen: bring it into view and wait.
+      let found = collect();
+      for (let tries = 0; found === null && tries < 15; tries++) {
+        if (tries === 0) link.scrollIntoView?.({ block: 'center' });
+        await new Promise(resolve => setTimeout(resolve, 200));
+        found = collect();
       }
-      if (sources.size !== 1) return fail('IMAGE_UNAVAILABLE');
+      if (found === null) return fail('IMAGE_UNAVAILABLE', 'the photo tile has no picture yet');
+      if (found.problem) return fail('IMAGE_UNAVAILABLE', found.problem);
       let source;
-      try { source = new URL([...sources][0], document.baseURI); } catch { return fail('IMAGE_UNAVAILABLE'); }
+      try { source = new URL(found.src, document.baseURI); } catch { return fail('IMAGE_UNAVAILABLE', 'the picture address is not valid'); }
       if (source.protocol !== 'https:' || source.username || source.password || !media?.origins?.includes(source.origin)) {
         return fail('MEDIA_NOT_ALLOWED');
       }
@@ -157,24 +170,36 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
         // Google image servers take rendering options after "=" in the last path segment.
         const segments = source.pathname.split('/');
         const name = /^([A-Za-z0-9_-]+)(?:=[A-Za-z0-9_-]*)?$/.exec(segments.pop());
-        if (media.sizing !== 'google-fife' || !name || !Number.isInteger(size)) return fail('IMAGE_UNAVAILABLE');
+        if (media.sizing !== 'google-fife' || !name || !Number.isInteger(size)) {
+          return fail('IMAGE_UNAVAILABLE', 'the picture address is not in the expected form');
+        }
         source.pathname = [...segments, `${name[1]}=w${size}-h${size}-no`].join('/');
       }
       const pageUrl = location.href;
+      const types = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
+      const typeOf = reply => (reply.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+      const usable = reply => reply.ok && !reply.redirected && reply.body && types.includes(typeOf(reply));
       let response;
-      try {
-        response = await fetch(source.href, {
-          credentials: 'include', mode: 'cors', redirect: 'error', cache: 'no-store',
-          signal: AbortSignal.timeout(20_000),
-        });
-      } catch {
-        return fail('IMAGE_UNAVAILABLE');
+      let problem = 'the picture download failed';
+      // With the signed-in session first; then without cookies, since a browser that blocks third-party cookies
+      // can refuse the credentialed request, and Google's image addresses work without them.
+      for (const credentials of ['include', 'omit']) {
+        try {
+          response = await fetch(source.href, {
+            credentials, mode: 'cors', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+          });
+        } catch {
+          response = undefined;
+          problem = 'the picture download failed (network or cross-site rules)';
+          continue;
+        }
+        if (usable(response)) break;
+        problem = !response.ok ? `the picture download answered HTTP ${response.status}`
+          : `the picture download returned ${typeOf(response) || 'no content type'}`;
+        response = undefined;
       }
-      const mimeType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-      if (!response.ok || response.redirected || !response.body ||
-          !['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'].includes(mimeType)) {
-        return fail('IMAGE_UNAVAILABLE');
-      }
+      if (!response) return fail('IMAGE_UNAVAILABLE', problem);
+      const mimeType = typeOf(response);
       const reader = response.body.getReader();
       if (Number(response.headers.get('content-length')) > maxBytes) {
         await reader.cancel();
@@ -192,7 +217,7 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
         }
         chunks.push(value);
       }
-      if (!bytes) return fail('IMAGE_UNAVAILABLE');
+      if (!bytes) return fail('IMAGE_UNAVAILABLE', 'the picture download was empty');
       const blob = new Blob(chunks, { type: mimeType });
       let width;
       let height;
@@ -201,7 +226,7 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
         ({ width, height } = bitmap);
         bitmap.close();
       } catch {
-        return fail('IMAGE_UNAVAILABLE');
+        return fail('IMAGE_UNAVAILABLE', 'the picture could not be decoded');
       }
       if (location.href !== pageUrl) return fail('ORIGIN_CHANGED');
       const denied = checkScope();

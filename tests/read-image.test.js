@@ -129,28 +129,49 @@ test('requires exactly one rendered image inside the link', async t => {
   const placeholder = tile('P3', { background: 'none' });
   const gradientOnly = tile('P4', { background: shade });
   const { fetches } = page(t, { tiles: [twoImages, layered, placeholder, gradientOnly] });
-  for (const id of ['P1', 'P2', 'P3', 'P4']) assert.deepEqual(await read(photo(id)), { ok: false, code: 'IMAGE_UNAVAILABLE' });
+  const reasons = [];
+  for (const id of ['P1', 'P2', 'P3', 'P4']) {
+    const result = await read(photo(id));
+    assert.deepEqual([result.ok, result.code], [false, 'IMAGE_UNAVAILABLE']);
+    reasons.push(result.reason);
+  }
+  assert.deepEqual(reasons, ['the photo tile shows several images', 'the photo tile shows several images',
+    'the photo tile has no picture yet', 'the photo tile has no picture yet']);
   assert.equal(fetches.length, 0);
 });
 
 test('rejects sign-in pages, failed downloads, undecodable bytes and oversized images', async t => {
   let response;
-  page(t, { tiles: [tile('P1')], fetchImage: () => response() });
+  const { fetches } = page(t, { tiles: [tile('P1')], fetchImage: () => response() });
+  const failure = async reason => assert.deepEqual(await read(photo('P1')), { ok: false, code: 'IMAGE_UNAVAILABLE', reason });
   response = () => new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html' } });
-  assert.deepEqual(await read(photo('P1')), { ok: false, code: 'IMAGE_UNAVAILABLE' });
+  await failure('the picture download returned text/html');
   response = () => new Response(jpeg, { status: 403, headers: { 'content-type': 'image/jpeg' } });
-  assert.deepEqual(await read(photo('P1')), { ok: false, code: 'IMAGE_UNAVAILABLE' });
+  await failure('the picture download answered HTTP 403');
+  fetches.length = 0;
   response = () => { throw new TypeError('redirect'); };
-  assert.deepEqual(await read(photo('P1')), { ok: false, code: 'IMAGE_UNAVAILABLE' });
+  await failure('the picture download failed (network or cross-site rules)');
+  assert.deepEqual(fetches.map(f => f.options.credentials), ['include', 'omit'], 'tried with, then without cookies');
   response = () => new Response(new Uint8Array(0), { headers: { 'content-type': 'image/jpeg' } });
-  assert.deepEqual(await read(photo('P1')), { ok: false, code: 'IMAGE_UNAVAILABLE' });
+  await failure('the picture download was empty');
   response = () => new Response(jpeg, { headers: { 'content-type': 'image/jpeg', 'content-length': String(9 * 1024 * 1024) } });
   assert.deepEqual(await read(photo('P1')), { ok: false, code: 'OUTPUT_TOO_LARGE' });
   response = () => new Response(new Uint8Array(8 * 1024 * 1024 + 1), { headers: { 'content-type': 'image/jpeg' } });
   assert.deepEqual(await read(photo('P1')), { ok: false, code: 'OUTPUT_TOO_LARGE' });
   globalThis.createImageBitmap = async () => { throw new Error('decode'); };
   response = () => new Response(jpeg, { headers: { 'content-type': 'image/jpeg' } });
-  assert.deepEqual(await read(photo('P1')), { ok: false, code: 'IMAGE_UNAVAILABLE' });
+  await failure('the picture could not be decoded');
+});
+
+test('retries without cookies when the signed-in download is refused', async t => {
+  page(t, { tiles: [tile('P1')], fetchImage: (url, location) => {
+    throw new TypeError('cross-site cookies blocked');
+  } });
+  globalThis.fetch = async (url, options) => options.credentials === 'include'
+    ? Promise.reject(new TypeError('blocked'))
+    : new Response(jpeg, { headers: { 'content-type': 'image/jpeg' } });
+  const result = await read(photo('P1'));
+  assert.equal(result.ok, true, JSON.stringify(result));
 });
 
 test('discards the image when the tab leaves the album during the download', async t => {
