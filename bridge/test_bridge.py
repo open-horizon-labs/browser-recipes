@@ -24,7 +24,8 @@ class BridgeTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.env = {**os.environ, "HOME": self.temp.name, "XDG_RUNTIME_DIR": self.temp.name, "LOCALAPPDATA": self.temp.name}
+        self.env = {**os.environ, "HOME": self.temp.name, "XDG_RUNTIME_DIR": self.temp.name, "LOCALAPPDATA": self.temp.name,
+                    "USERPROFILE": self.temp.name}
 
     def cli(self, *args, **kwargs):
         return subprocess.run(
@@ -57,7 +58,7 @@ class BridgeTests(unittest.TestCase):
         if WINDOWS:
             from multiprocessing.connection import Client
             from bridge_transport import pipe_settings
-            directory = self.root / "Browser Recipes"
+            directory = self.root / ".browser-recipes"
             while time.monotonic() < deadline:
                 if (directory / "pipe.key").is_file():
                     try:
@@ -138,6 +139,31 @@ class BridgeTests(unittest.TestCase):
         output, _ = cli.communicate(timeout=5)
         self.assertEqual(cli.returncode, 1)
         self.assertEqual(json.loads(output), {"error": error})
+
+    def test_registration_file_for_a_packaged_caller(self):
+        import browser_recipes
+        target = self.root / "chrome" / f"{browser_recipes.HOST}.json"
+        target.parent.mkdir()
+        path = browser_recipes.write_registration(target, "chrome")
+        data = path.read_bytes()
+        self.assertTrue(data.startswith(b"\xff\xfe"), "UTF-16 with a byte-order mark, as regedit expects")
+        text = data.decode("utf-16")
+        self.assertTrue(text.startswith("Windows Registry Editor Version 5.00\r\n\r\n"))
+        self.assertIn(f"[HKEY_CURRENT_USER\\Software\\Google\\Chrome\\NativeMessagingHosts\\{browser_recipes.HOST}]\r\n", text)
+        self.assertIn('@="' + str(target).replace("\\", "\\\\") + '"\r\n', text)
+
+    @unittest.skipUnless(WINDOWS, "Packaged-app containers exist only on Windows")
+    def test_packaged_install_writes_a_registration_file_not_the_registry(self):
+        import browser_recipes
+        from unittest import mock
+        launcher = self.root / "browser-recipes.exe"
+        launcher.write_bytes(b"")
+        with mock.patch.dict(os.environ, {"USERPROFILE": self.temp.name, "BROWSER_RECIPES_TEST_PACKAGED": "1"}), \
+                mock.patch.object(browser_recipes, "native_launcher", return_value=launcher), \
+                mock.patch("winreg.CreateKey", side_effect=AssertionError("no registry write from a package")):
+            target = Path(browser_recipes.install(EXTENSION_ID, "chromium"))
+        self.assertEqual(target.parent, self.root / ".browser-recipes" / "chromium")
+        self.assertTrue((target.parent / f"Register {browser_recipes.HOST} for chromium.reg").is_file())
 
     @unittest.skipIf(WINDOWS, "The private-directory permission check is for Unix")
     def test_refuses_a_shared_runtime_subdirectory(self):

@@ -22,6 +22,16 @@ pipx install ./bridge
 
 Check the connection with `browser-recipes tabs`. The Linux checkout command `./bridge/browser-recipes` also works for existing installations.
 
+### Windows: agents inside a packaged app
+
+Claude for Windows and other apps installed as packages (MSIX) run everything they start inside a container. Writes to AppData and to the registry go to a private copy that the browser never reads. So an agent running in such an app can install and run the CLI, yet the browser never finds the host, and Settings shows "Command-line helper unavailable". To check: the agent's files appear under `%LOCALAPPDATA%\Packages\<package>\LocalCache`.
+
+The bridge handles this:
+
+- The host the browser starts and the CLI find each other through a key in `%USERPROFILE%\.browser-recipes`, outside AppData. (Earlier versions used `%LOCALAPPDATA%\Browser Recipes`.)
+- `install` can't add the browser's registry entry from inside a package. Instead it saves `Register org.openhorizonlabs.tab_recipes for <browser>.reg` next to the manifest and says so on stderr. Double-click that file in File Explorer and confirm, then enable the bridge.
+- Install pipx and the CLI from a regular terminal, not from inside the packaged app, so the executable the browser starts is in the real user folder.
+
 ## Run recipes and workflows
 
 Use `definitions.list` to discover operations, `runs.start` to call a recipe or workflow, and `runs.get` to inspect the result or pending user action. [Parameters and examples](../docs/runs.md)

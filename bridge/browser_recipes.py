@@ -18,7 +18,7 @@ import time
 import uuid
 
 
-from bridge_transport import WINDOWS, client_stream, connect, listen, private_directory
+from bridge_transport import WINDOWS, client_stream, connect, listen, packaged, private_directory
 
 HOST = "org.openhorizonlabs.tab_recipes"
 COMMANDS = ("accounts.list", "accounts.label", "community.review", "community.install", "runs.agentReview", "runs.agent", "definitions.list", "runs.start", "runs.list", "runs.get", "runs.resume", "runs.cancel", "runs.forget", "catalog", "tabs", "run", "dev.inspect", "dev.test", "dev.failures")
@@ -267,12 +267,28 @@ def install(extension_id, browser):
             temporary_path.replace(target)
         finally:
             temporary_path.unlink(missing_ok=True)
-    if WINDOWS:
+    if WINDOWS and packaged():
+        registration = write_registration(target, browser)
+        print(f"This command runs inside a packaged app, which can't add the registry entry the browser reads. "
+              f"Double-click {registration} in File Explorer and confirm, then enable the bridge.", file=sys.stderr)
+    elif WINDOWS:
         import winreg
         registry_path = WINDOWS_HOST_KEYS[browser] + "\\" + HOST
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, registry_path) as key:
             winreg.SetValueEx(key, "", 0, winreg.REG_SZ, str(target))
     return str(target)
+
+
+def write_registration(target, browser):
+    """A .reg file that registers the host manifest when the user double-clicks it, outside any package."""
+    escaped = str(target).replace("\\", "\\\\").replace('"', '\\"')
+    text = ("Windows Registry Editor Version 5.00\r\n\r\n"
+            f"[HKEY_CURRENT_USER\\{WINDOWS_HOST_KEYS[browser]}\\{HOST}]\r\n"
+            f'@="{escaped}"\r\n')
+    path = Path(target).with_name(f"Register {HOST} for {browser}.reg")
+    with open(path, "w", encoding="utf-16", newline="") as handle:  # regedit reads UTF-16 with a byte-order mark
+        handle.write(text)
+    return path
 
 
 def invoke(command, args):
