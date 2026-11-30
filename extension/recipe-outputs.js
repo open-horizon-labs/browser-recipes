@@ -3,7 +3,14 @@ export function renderRecipeOutputs(outputs, output, downloadUrls) {
     const heading = document.createElement('h3');
     heading.textContent = name[0]?.toUpperCase() + name.slice(1).replaceAll('-',' ');
     output.append(heading);
-    if (value?.kind === 'file') {
+    if (name === 'microphone-control' && Array.isArray(value)) {
+      const label = value.length === 1 ? value[0]?.attributes?.['aria-label'] ?? '' : '';
+      const state = document.createElement('p');
+      state.textContent = /^turn off microphone/i.test(label) ? 'Your microphone is on in Meet.'
+        : /^turn on microphone/i.test(label) ? 'Your microphone is muted in Meet.'
+        : 'Couldn’t confirm the microphone state. Check the meeting tab.';
+      output.append(state);
+    } else if (value?.kind === 'file') {
       const bytes = Uint8Array.from(atob(value.base64), character => character.charCodeAt(0));
       const url = URL.createObjectURL(new Blob([bytes], { type: value.mimeType }));
       downloadUrls.push(url);

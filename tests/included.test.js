@@ -11,9 +11,9 @@ const defaults = { adapters: await read('../extension/catalog.json'), workflows:
 const empty = { adapters: [], workflows: [] };
 const photos = included.adapters.find(adapter => adapter.id === 'google-photos');
 
-test('ships only the reviewed, generic Google Photos album readers, and installs nothing by default', async () => {
+test('ships the generic Google Photos and Meet recipes, and installs nothing by default', async () => {
   assert.deepEqual(defaults.adapters, [], 'bundled defaults stay empty, so nothing is active without the user');
-  assert.deepEqual(included.adapters.map(a => a.id), ['google-photos']);
+  assert.deepEqual(included.adapters.map(a => a.id), ['google-photos', 'google-meet']);
   assert.deepEqual(included.workflows, []);
   assert.deepEqual(photos.recipes.map(r => [r.id, r.effect]).sort(),
     [['fetch-shared-album-photo', 'read'], ['list-shared-album-photos', 'read']]);
@@ -79,7 +79,7 @@ test('included definitions take precedence over community copies and other commu
     { id: 'news', title: 'News', origin: 'https://news.example.test', recipes: [] },
   ], workflows: [] };
   const merged = mergeSources(included, community);
-  assert.deepEqual(merged.adapters.map(a => [a.id, a.title]), [['google-photos', 'Google Photos'], ['news', 'News']]);
+  assert.deepEqual(merged.adapters.map(a => [a.id, a.title]), [['google-photos', 'Google Photos'], ['google-meet', 'Google Meet microphone'], ['news', 'News']]);
   const items = communityItems(merged, included);
   assert.equal(items.find(i => i.adapter?.id === 'news').included, false);
 });
@@ -118,7 +118,7 @@ test('Settings shows included recipes without a network request, and Install onl
   assert.equal(nodes.get('community-controls').hidden, false);
   assert.equal(nodes.get('community-kind').value, 'adapter');
   const rows = nodes.get('community-results').children;
-  assert.equal(rows.length, 1);
+  assert.equal(rows.length, 2);
   const [text, button] = rows[0].children;
   assert.equal(text.children[0].tag, 'span', 'included items do not link to an unpublished catalog path');
   assert.equal(button.textContent, 'Install');
@@ -148,5 +148,5 @@ test('Browse merges the community catalog after the included recipes', async t =
   await nodes.get('browse-community').onclick();
   await refresh.ready;
   const titles = nodes.get('community-results').children.map(row => row.children[0].children[0].textContent);
-  assert.deepEqual(titles, ['Google Photos', 'News']);
+  assert.deepEqual(titles, ['Google Photos', 'Google Meet microphone', 'News']);
 });

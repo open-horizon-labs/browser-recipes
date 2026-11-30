@@ -1,9 +1,9 @@
 import {renderRecipeOutputs} from './recipe-outputs.js';
-import {communityBrowser} from './community.js';
+import {communityBrowser, loadIncluded} from './community.js';
 import {bundled} from './settings.js';
 import {combined, localDefinitions, mergeDefinitions, removeDefinition, updateDefinitions} from './library.js';
 import {originPattern, recipeContract, validateCatalog} from './schema.js';
-import {hasOrigin} from './access.js';
+import {grantSites, hasOrigin} from './access.js';
 import {operationOrigins} from './scope.js';
 import {unpackCatalog, roleAdapters} from './workflow.js';
 
@@ -115,6 +115,7 @@ export async function initializeLibrary(refreshSettings) {
     local = await localDefinitions(defaults);
     const all = combined(defaults,local);
     refreshCommunity();
+    await showMeetConnection(all);
     const adapters = byId('adapter-list'), workflows = byId('workflow-list');
     adapters.replaceChildren(); workflows.replaceChildren();
     const selected = owner.value;
@@ -220,6 +221,37 @@ export async function initializeLibrary(refreshSettings) {
     link.id = 'continue-workflow';
     anchor.after(link);
   }
+  const meet = (await loadIncluded().catch(() => ({adapters:[]}))).adapters.find(adapter => adapter.id === 'google-meet');
+  const connectMeet = byId('connect-meet');
+  async function showMeetConnection(installed) {
+    const adapter = installed.adapters.find(item => item.id === meet?.id);
+    const ready = meet && adapter?.origin === meet.origin &&
+      meet.recipes.every(recipe => adapter.recipes.some(item => item.id === recipe.id)) &&
+      await hasOrigin(chrome, meet.origin);
+    byId('meet-setup').hidden = !meet;
+    connectMeet.disabled = !meet || Boolean(ready);
+    connectMeet.textContent = ready ? 'Google Meet connected' : 'Connect Google Meet';
+    byId('open-meet-recipes').hidden = !ready;
+    byId('meet-status').textContent = ready ? 'Join a call in English, then choose its tab in Recipes and check your microphone.' : '';
+  }
+  connectMeet.onclick = async () => {
+    connectMeet.disabled = true;
+    try {
+      if (!await grantSites([meet.origin])) {
+        byId('meet-status').textContent = 'Access was declined. Connect again when you want to use Meet controls.';
+        connectMeet.disabled = false;
+        return;
+      }
+      await commit(before => {
+        const existing = before.adapters.find(item => item.id === meet.id);
+        if (existing && existing.origin !== meet.origin) throw new Error('An installed adapter uses this name for a different site.');
+        return mergeDefinitions(before, {adapters:[meet], workflows:[]});
+      });
+    } catch (error) {
+      byId('meet-status').textContent = error.message;
+      connectMeet.disabled = false;
+    }
+  };
   const refreshCommunity = communityBrowser(async selection => {
     await commit(before => mergeDefinitions(before,selection));
     offerSetup(selection.workflows,byId('community-status'));

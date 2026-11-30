@@ -12,6 +12,7 @@ const bridge = document.querySelector('#bridge');
 const bridgeStatus = document.querySelector('#bridge-status');
 const dev = document.querySelector('#dev');
 let changingOrigin = false;
+let refreshMeet;
 
 function show(message) {
   status.textContent = message;
@@ -203,6 +204,7 @@ async function changeOrigin(origin, granted) {
       return;
     }
     await renderOrigins();
+    await refreshMeet?.();
     show(granted ? 'Site access revoked.' : 'Site access granted.');
   } catch {
     show('Could not change site access.');
@@ -242,7 +244,7 @@ async function initialize() {
   const {devMode = false, bridgeEnabled = false} = await chrome.storage.local.get(['devMode','bridgeEnabled']);
   dev.checked = devMode;
   bridge.checked = bridgeEnabled;
-  await initializeLibrary(async () => Promise.all([renderOrigins(),renderSources()]));
+  refreshMeet = await initializeLibrary(async () => Promise.all([renderOrigins(),renderSources()]));
   await Promise.all([renderOrigins(), renderSources(), renderBridge(true)]);
   setInterval(() => void renderBridge(), 3000);
 }

@@ -68,6 +68,81 @@
           ]
         }
       ]
+    },
+    {
+      "id": "google-meet",
+      "title": "Google Meet microphone",
+      "origin": "https://meet.google.com",
+      "targets": {
+        "in-call": "button[aria-label^=\"Leave call\" i]",
+        "mic": "button[aria-label^=\"Turn off microphone\" i], button[aria-label^=\"Turn on microphone\" i]",
+        "live-mic": "button[aria-label^=\"Turn off microphone\" i]",
+        "muted-mic": "button[aria-label^=\"Turn on microphone\" i]"
+      },
+      "recipes": [
+        {
+          "id": "check-microphone",
+          "title": "Check microphone in Meet",
+          "effect": "read",
+          "steps": [
+            {
+              "op": "assert",
+              "target": "in-call"
+            },
+            {
+              "op": "assert",
+              "target": "mic"
+            },
+            {
+              "op": "readList",
+              "target": "mic",
+              "attributes": [
+                "aria-label"
+              ],
+              "as": "microphone-control",
+              "minRows": 1
+            }
+          ]
+        },
+        {
+          "id": "mute-microphone",
+          "title": "Mute microphone in Meet",
+          "effect": "write",
+          "steps": [
+            {
+              "op": "assert",
+              "target": "in-call"
+            },
+            {
+              "op": "click",
+              "target": "live-mic"
+            },
+            {
+              "op": "assert",
+              "target": "muted-mic"
+            }
+          ]
+        },
+        {
+          "id": "unmute-microphone",
+          "title": "Unmute microphone in Meet",
+          "effect": "write",
+          "steps": [
+            {
+              "op": "assert",
+              "target": "in-call"
+            },
+            {
+              "op": "click",
+              "target": "muted-mic"
+            },
+            {
+              "op": "assert",
+              "target": "live-mic"
+            }
+          ]
+        }
+      ]
     }
   ],
   "workflows": []
