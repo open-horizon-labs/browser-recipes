@@ -15,8 +15,20 @@ const fields = {
   attach: ['selector', 'input'],
   readAttachment: ['selector', 'as', 'allowedPathPrefix'],
   readImage: ['selector', 'as', 'size'],
+  readFile: ['as'],
 };
 const imageSizings = ['google-fife'];
+const placeholderSegment = /^\{[a-z][a-z0-9-]{0,31}\}$/;
+const placeholders = value => [...value.matchAll(/\{([a-z][a-z0-9-]{0,31})\}/g)].map(match => match[1]);
+
+// A page path template such as "/spreadsheets/d/{id}/": literal segments and named one-segment values.
+function fileTemplate(page) {
+  if (typeof page !== 'string' || page.length > 256 || !page.startsWith('/') || page.startsWith('//')) return false;
+  const parts = page.slice(1).split('/');
+  if (page.endsWith('/')) parts.pop();
+  return parts.length > 0 && parts.some(part => placeholderSegment.test(part)) &&
+    parts.every(part => placeholderSegment.test(part) || (/^[A-Za-z0-9._~-]+$/.test(part) && !/^\.\.?$/.test(part)));
+}
 
 export class RecipeError extends Error {
   constructor(code, message, details = {}) {
@@ -163,6 +175,7 @@ export function validateRecipe(recipe, adapter) {
       if (step.text !== undefined) expect(string(step.text, 160), location);
     }
     if (step.op === 'readAttachment') expect(documentPaths.includes(step.allowedPathPrefix), location);
+    if (step.op === 'readFile') expect(adapter.files !== undefined && !adapter.frame, location);
     if (step.op === 'readImage') {
       // The caller names one exact link; text, labels and positions never select the image.
       expect(adapter.media !== undefined && !adapter.frame && step.match?.input !== undefined &&
@@ -198,7 +211,7 @@ export function validateCatalog(catalog) {
   expect(Array.isArray(catalog) && catalog.length <= 64, 'adapter catalog');
   const adapters = new Set();
   for (const adapter of catalog) {
-    shape(adapter, ['id', 'title', 'origin', 'recipes', 'targets', 'documentPaths', 'paths', 'frame', 'identity', 'backgroundOnly', 'auth', 'media'], 'adapter');
+    shape(adapter, ['id', 'title', 'origin', 'recipes', 'targets', 'documentPaths', 'paths', 'frame', 'identity', 'backgroundOnly', 'auth', 'media', 'files'], 'adapter');
     expect(id(adapter.id) && !adapters.has(adapter.id) && string(adapter.title) &&
       typeof adapter.origin === 'string' && originOf(adapter.origin) === adapter.origin, 'adapter identity or origin');
     adapters.add(adapter.id);
@@ -238,6 +251,31 @@ export function validateCatalog(catalog) {
         adapter.media.origins.every(origin => typeof origin === 'string' && origin.startsWith('https://') &&
           originOf(origin) === origin && !origin.includes('*')) &&
         (adapter.media.sizing === undefined || imageSizings.includes(adapter.media.sizing)), 'adapter media');
+    }
+    if (adapter.files !== undefined) {
+      const files = adapter.files;
+      shape(files, ['origin', 'path', 'pages', 'query', 'defaults'], 'adapter files');
+      const defaults = files.defaults ?? {};
+      expect(typeof files.origin === 'string' && files.origin.startsWith('https://') &&
+        originOf(files.origin) === files.origin && !files.origin.includes('*') &&
+        documentPath(files.path, files.origin) && !files.path.includes('?') &&
+        Array.isArray(files.pages) && files.pages.length > 0 && files.pages.length <= 8 &&
+        new Set(files.pages).size === files.pages.length && files.pages.every(fileTemplate) &&
+        record(defaults) && Object.keys(defaults).length <= 8 &&
+        Object.entries(defaults).every(([name, value]) => placeholderSegment.test(`{${name}}`) &&
+          typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value)) &&
+        record(files.query) && Object.keys(files.query).length > 0 && Object.keys(files.query).length <= 8 &&
+        Object.entries(files.query).every(([key, value]) => /^[A-Za-z0-9_-]{1,64}$/.test(key) &&
+          typeof value === 'string' && value.length <= 256 &&
+          /^(?:[A-Za-z0-9_.~-]|\{[a-z][a-z0-9-]{0,31}\})+$/.test(value)), 'adapter files');
+      // Every value the query names comes from each page template or a default.
+      expect(files.pages.every(page => {
+        const known = new Set([...placeholders(page), ...Object.keys(defaults)]);
+        return Object.values(files.query).flatMap(placeholders).every(name => known.has(name));
+      }), 'adapter files');
+      // File pages lie inside the adapter's declared paths.
+      expect(!adapter.paths || files.pages.every(page => adapter.paths.some(path =>
+        path.endsWith('/') && page.split('{')[0].startsWith(path))), 'adapter files');
     }
     expect(adapter.backgroundOnly === undefined || typeof adapter.backgroundOnly === 'boolean', 'adapter background mode');
     if (Object.hasOwn(adapter, 'targets')) {
