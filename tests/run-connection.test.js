@@ -60,7 +60,7 @@ test('a visible signed-out marker is distinct from a missing identity; account i
   storage[bindingKey(withIdentity)]='account@example.com';
   assert.equal((await resolveConnection(browser,[withIdentity],role,7)).needsAuth,false);
   identifyAs({ok:false,code:'ACCOUNT_CHANGED'});
-  await assert.rejects(resolveConnection(browser,[withIdentity],role,7),{code:'ACCOUNT_UNAVAILABLE'});
+  assert.deepEqual(await resolveConnection(browser,[withIdentity],role),{adapterId:'app',tabId:7,needsAccountReview:true});
   identifyAs({ok:true,value:'other@example.com'});
   await assert.rejects(resolveConnection(browser,[withIdentity],role,7),{code:'ACCOUNT_CHANGED'});
 });

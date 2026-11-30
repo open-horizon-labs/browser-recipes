@@ -8,11 +8,12 @@ import {grantSites} from './access.js';
 import {operationOrigins} from './scope.js';
 import { assertWorkflowModelAccess, installedBundle } from './settings.js';
 import { canWrite, checkpointSummary, currentItem, mapItemInputs, newCheckpoint, updateCheckpoint, writeItems } from './write-session.js';
-import { executeTransform, roleAdapters, workflowInputs, workflowPrompt } from './workflow.js';
+import { executeTransform, roleAdapters, workflowFieldSpecs, workflowInputs, workflowPrompt } from './workflow.js';
 
 const el = id => document.getElementById(id);
 const results = new Map();
 const selectedTabs = new Map();
+const automaticTabs = new Set();
 let workflows = [];
 let adapters = [];
 let approved = new Set();
@@ -199,12 +200,23 @@ function renderRoles() {
   el('roles').replaceChildren();
   for (const [id, role] of Object.entries(workflow?.tabs ?? {})) {
     const choices = tabs.filter(tab => roleAdapters(role).some(id => tab.adapterIds.includes(id)));
+    if (!rolesLocked) {
+      if (choices.length === 1) {
+        if (!selectedTabs.has(id) || selectedTabs.get(id) !== choices[0].tabId) automaticTabs.add(id);
+        selectedTabs.set(id, choices[0].tabId);
+      } else if (automaticTabs.has(id) || !choices.some(tab => tab.tabId === selectedTabs.get(id))) {
+        selectedTabs.delete(id);
+        automaticTabs.delete(id);
+      }
+    }
     const picker = node('select');
-    picker.append(new Option(choices.length ? 'Choose a tab' : 'No approved tabs open', ''));
+    if (choices.length !== 1 || !selectedTabs.has(id))
+      picker.append(new Option(choices.length ? 'Choose a tab' : 'No approved tabs open', ''));
     for (const tab of choices) picker.append(new Option(`${tab.title || role.label}`, tab.tabId));
     picker.value = String(selectedTabs.get(id) ?? '');
     if (picker.selectedIndex < 0) picker.selectedIndex = 0;
     picker.addEventListener('change', () => {
+      automaticTabs.delete(id);
       if (picker.value) selectedTabs.set(id, Number(picker.value));
       else selectedTabs.delete(id);
       render();
@@ -260,8 +272,11 @@ function renderSteps() {
 
 function fieldsFor(step, mount) {
   const controls = new Map();
-  for (const [id, spec] of Object.entries(step.fields ?? {})) {
-    const control = node('input', undefined, { type: spec.type });
+  for (const [id, spec] of Object.entries(workflowFieldSpecs(step, results))) {
+    const control = spec.type === 'select' ? node('select') : node('input', undefined, { type: spec.type });
+    if (spec.type === 'select') {
+      control.append(new Option('Choose…', ''), ...spec.options.map(value => new Option(value, value)));
+    }
     control.required = spec.type !== 'checkbox' && spec.required !== false;
     if (spec.type === 'checkbox') control.checked = spec.default === true;
     else control.value = spec.default ?? '';
@@ -783,7 +798,7 @@ function render() {
     return;
   }
   if (!roleSelected()) {
-    const unavailable = [...el('roles').querySelectorAll('select')].some(select => select.options.length <= 1);
+    const unavailable = [...el('roles').querySelectorAll('select')].some(select => select.options.length === 1 && !select.options[0].value);
     root.append(node('p', unavailable ? 'Step-by-step mode needs an open tab for each role.' : restored ? 'Select the tabs to resume the saved workflow.' : 'Select the tabs above to run a step.'));
     updateControls();
     return;
@@ -824,6 +839,7 @@ function selectWorkflow() {
   workflowRunId = crypto.randomUUID();
   results.clear();
   selectedTabs.clear();
+  automaticTabs.clear();
   index = 0;
   rolesLocked = false;
   restored = false;
@@ -1201,11 +1217,13 @@ watchTabs(async () => {
     const nextApproved = new Set(data.catalog.map(a => a.id));
     if (JSON.stringify(tabs) === JSON.stringify(data.tabs) &&
         nextApproved.size === approved.size && [...nextApproved].every(id => approved.has(id))) return;
+    const wasReady = roleSelected();
     tabs = data.tabs;
     approved = nextApproved;
     renderDevTabs(data.catalog);
     renderRoles();
-    updateControls();
+    if (wasReady !== roleSelected()) render();
+    else updateControls();
   } catch (error) {
     report(error.message,true);
   } finally { updatingTabs = false; }

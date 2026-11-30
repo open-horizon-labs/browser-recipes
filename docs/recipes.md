@@ -131,7 +131,7 @@ For an app whose route includes an account index, a navigation step may specify 
 
 By default, `fill` sets the native control value and dispatches input and change. A widget that commits on Enter or focus-leave can declare `"commit":"enter"` or `"commit":"focusout"`. Controls that listen for a tap can declare `"gesture":"tap"` on a click. These events run inside the selected document. They do not move the desktop cursor or give the tab focus. Use `assertValue` or a saved-record read to verify the application accepted the change.
 
-For accounts whose identifier is visible only in a flyout, `identity.reveal` declares a unique trigger and panel selector. The site must allow control clicks to reveal the account. The runtime reads the identity while the panel is visible and dismisses a panel it opened. `format: "email"` requires an email-shaped identifier.
+For accounts whose identifier is visible only in a flyout, `identity.reveal` declares a unique trigger and panel selector. The site must allow control clicks to reveal the account. For an email identity, a collapsed panel can also identify the account when the visible trigger explicitly controls that panel through aria-controls and the unique identity field contains the email as plain text. This supports Outlook in a background tab. Otherwise the runtime reads the visible panel and dismisses a panel it opened. `format: "email"` requires an email-shaped identifier.
 
 Use `minRows: 1` with a bounded `waitMs` on a `readList` receipt step to report a missing receipt as a failure. Inspect the receipt for partial success or an application error.
 

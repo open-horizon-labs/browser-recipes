@@ -224,6 +224,13 @@ export function createRunService({browser,loadBundle,dispatch,allowModel,allowRe
         data.connections[role] = connection.adapterId;
         data.tabs[role] = connection.tabId;
         resolved[role] = connection.adapterId;
+        if (connection.needsAccountReview) {
+          const key = 'connection/' + role;
+          delete data.answers[key];
+          const app = (def.dependencies ?? [def.adapter]).find(adapter => adapter.id === connection.adapterId);
+          await ask(null,'account-review',{id:key,role,adapterId:app.id,tabId:connection.tabId,
+            label:'Open ' + app.title + ' and check the signed-in account. Browser Recipes could not verify it.'});
+        }
         if (connection.needsBackground || connection.needsAuth || connection.missingTab) {
           const reason = connection.needsBackground ? 'background-tab' : connection.missingTab ? 'open-app' : 'auth';
           // Recheck the actual session on every resume. An acknowledgement is never proof of identity.
@@ -424,7 +431,7 @@ export function createRunService({browser,loadBundle,dispatch,allowModel,allowRe
         const definition = bound ? {adapterId:bound} : def.workflow?.tabs[role] ?? {adapterId:def.adapter.id};
         try {
           const connection = await runConnection(data,def,role,definition);
-          if (connection.needsBackground || connection.needsAuth || connection.missingTab) return run;
+          if (connection.needsAccountReview || connection.needsBackground || connection.needsAuth || connection.missingTab) return run;
           data.tabs[role] = connection.tabId;
         } catch (error) {
           if (['ACCOUNT_CHANGED','ACCOUNT_UNAVAILABLE','ACTIVE_TAB','TAB_REQUIRED','ORIGIN_CHANGED','FRAME_UNAVAILABLE'].includes(error.code)) return run;

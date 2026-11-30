@@ -269,3 +269,32 @@ test('an edited repeated item has separate review per attempt and does not verif
   });
   assert.equal(writes, 2);
 });
+
+test('a destination field lists the discovered calendars and validates browser and supplied choices before writing', async () => {
+  const steps = [
+    step('discover','recipe',{tab:'target',effect:'read',recipeId:'list'}),
+    step('apply','recipe',{tab:'target',effect:'write',recipeId:'apply',fields:{
+      calendar:{type:'text',label:'Destination calendar',optionsFrom:'discover.calendars'},
+    }}),
+  ];
+  for (const supplied of [undefined,'Primary','Unavailable']) {
+    const writes = [];
+    const run = harness(steps,{initialInputs:supplied ? {apply:{calendar:supplied}} : {},
+      executeRecipe: async (s,inputs) => {
+        if (s.id === 'discover') return {outputs:{calendars:[{text:'Primary'},{text:'Team'}]}};
+        writes.push(inputs.calendar);
+        return {outputs:{}};
+      }});
+    const drive = run.drive((_step,tag,context) => {
+      if (tag === 'fields') {
+        assert.deepEqual(context.spec.calendar.options,['Primary','Team']);
+        return {fields:{calendar:'Team'}};
+      }
+      assert.equal(tag,'write');
+      return {decision:'run'};
+    });
+    if (supplied === 'Unavailable') await assert.rejects(drive,/Choose an available/);
+    else await drive;
+    assert.deepEqual(writes,supplied === 'Unavailable' ? [] : [supplied ?? 'Team']);
+  }
+});

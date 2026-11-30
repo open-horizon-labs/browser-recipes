@@ -294,8 +294,10 @@ async function renderPending(record, parent) {
   } else if (type === 'fields') {
     const inputs = new Map();
     for (const [name, spec] of Object.entries(context.spec ?? {})) {
-      const input = node('input');
-      input.type = spec.type || 'text';
+      const input = node(spec.type === 'select' ? 'select' : 'input');
+      if (spec.type === 'select') {
+        input.append(new Option('Choose…', ''), ...spec.options.map(value => new Option(value, value)));
+      } else input.type = spec.type || 'text';
       input.required = input.type !== 'checkbox' && spec.required !== false;
       if (input.type === 'checkbox') {
         input.checked = (context.fields?.[name] ?? spec.default) === true;

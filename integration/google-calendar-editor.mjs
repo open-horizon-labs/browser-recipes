@@ -56,7 +56,7 @@ try {
       const workflow = timed ? 'create-timed-calendar-event' : 'create-all-day-calendar-event';
       await runner.locator(`#workflow option[value="${workflow}"]`).waitFor({ state: 'attached' });
       await runner.locator('#workflow').selectOption(workflow);
-      await runner.locator('#tab-calendar').selectOption({ index: 1 });
+      assert.ok(await runner.locator('#tab-calendar').inputValue());
       const titles = timed ? 'Planning & review?' : 'Away all day';
       const location = timed ? 'Conference + 3 & 4' : '';
       const values = {

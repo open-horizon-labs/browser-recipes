@@ -5,8 +5,8 @@ Use this catalog workflow to mark Outlook meetings as **Busy** on a Google calen
 ## Prepare the tabs
 
 1. Open **Browse workflows**, choose **Copy Outlook events to Google Calendar**, and install it. Follow **Set up Copy Outlook events to Google Calendar** to grant site access. Grant the origin your signed-in Outlook tab uses, either `outlook.cloud.microsoft` or `outlook.office.com`. [Getting started](getting-started.md)
-2. Open Outlook and Google Calendar in the same browser profile. Choose Week view in both tabs. Show only the intended calendar in Google if you want to compare against that calendar alone. Any other visible event can count as occupied time.
-3. Open **Browser Recipes → Workflows**, choose **Copy Outlook events to Google Calendar**, and assign each tab by title and ID. You can keep another tab in front.
+2. Open Outlook and Google Calendar in the same browser profile. For a dated comparison, the readers use their declared Week views. Show only the intended calendar in Google if you want to compare against that calendar alone. Any other visible event can count as occupied time.
+3. Open **Browser Recipes → Workflows**, choose **Copy Outlook events to Google Calendar**, and check the selected tabs. The workflow selects a single eligible tab automatically. Choose a tab when several match. You can keep another tab in front.
 4. Under **ChatGPT connection**, choose **Sign in with ChatGPT** and complete plan authorization. This connects the agent to OpenAI. Outlook and Google keep using their existing browser sessions. [Helper setup and account storage](chatgpt-agent.md)
 
 ## Preview what would be imported
@@ -28,7 +28,7 @@ For a recipe that takes inputs, the same controls appear before it runs. Applyin
 ## Import the blocks you approve
 
 1. Check the missing blocks you want and choose **Use selected items**. Titles default to **Busy**. Enable **Copy event titles to Google Calendar** if you want the reviewed meeting names. Run the file preparation step.
-2. Enter the exact destination calendar name and choose **Choose destination calendar**. This opens import settings in the selected background tab and checks the account and calendar.
+2. Run **Read available destination calendars**. Choose a name from **Destination calendar**. The list comes from the verified Google account’s import settings. Scripts can supply the same name through the workflow’s `calendarName` input.
 3. Review the file and destination, then choose **Import approved blocks into Google Calendar**. The recipe checks the account and calendar again, attaches the file, clicks Import and looks for Google’s receipt. If the receipt is missing or unclear, inspect the destination week before trying again.
 
 Each run copies selected occurrences in one direction. A change or cancellation in Outlook requires checking the old Google block. The file omits attendees, locations and meeting links.
