@@ -176,6 +176,7 @@ async function runStep(browser, tabId, adapter, step, inputs, identity, recipe) 
     input: step.input ? inputs[step.input] : step.value, text: step.text, attribute: step.attribute,
     match: step.match && { ...step.match, text: step.match.text ?? inputs[step.match.input] },
     documentPaths: adapter.documentPaths, attributes: step.attributes, minRows:step.minRows, waitMs: step.waitMs,
+    ...(step.scroll ? { scroll: true, key: step.key } : {}),
     ...(step.op === 'readImage' ? { media: adapter.media, size: step.size } : {}),
   }, target);
   if (step.op === 'followLink') {

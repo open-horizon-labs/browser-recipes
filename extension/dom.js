@@ -1,5 +1,5 @@
 // Chromium serializes this function into the isolated world of the selected document.
-export async function executeDom({ origin, paths, identity, expected, op, at, commit, gesture, selector, input, text, match, attribute, documentPaths, attributes = [], minRows, waitMs = 0, media, size }) {
+export async function executeDom({ origin, paths, identity, expected, op, at, commit, gesture, selector, input, text, match, attribute, documentPaths, attributes = [], minRows, waitMs = 0, media, size, scroll = false, key }) {
   const fail = code => ({ ok: false, code });
   const success = value => ({ ok: true, value });
   if (location.origin !== origin) return fail('ORIGIN_CHANGED');
@@ -250,6 +250,52 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
           clean(match.within ? candidate.closest(match.within)?.innerText : labelOf(candidate, match.attribute), 131072)
             === clean(match.text, 16384))
           : candidates;
+        if (op === 'readList' && scroll && matches.length) {
+          // A virtualized list (such as a photo grid) renders only rows near the viewport and drops the rest.
+          // Scroll its container from the top in screen-sized steps, keep each row once by its key attribute,
+          // stop when scrolling no longer moves or finds anything new, then put the scroll position back.
+          let box = document.scrollingElement || document.documentElement;
+          for (let node = matches[0].parentElement; node; node = node.parentElement) {
+            if (/(auto|scroll|overlay)/.test(getComputedStyle(node).overflowY ?? '') && node.scrollHeight > node.clientHeight + 1) {
+              box = node;
+              break;
+            }
+          }
+          const pause = () => new Promise(resolve => setTimeout(resolve, 400));
+          const found = new Map();
+          const original = box.scrollTop;
+          const scrollDeadline = Date.now() + 40000;
+          box.scrollTop = 0;
+          await pause();
+          for (let still = 0; still < 3 && Date.now() < scrollDeadline;) {
+            const denied = checkScope();
+            if (denied) return denied;
+            const before = found.size;
+            for (const item of document.querySelectorAll(selector)) {
+              if (!visible(item)) continue;
+              if (credential(item) || item.closest('input,select,textarea,[contenteditable]')) return fail('UNSUPPORTED_CONTROL');
+              const renderedText = item.innerText.trim();
+              if (text !== undefined && !clean(renderedText,4096).toLowerCase().includes(clean(text,160).toLowerCase())) continue;
+              const values = Object.fromEntries(attributes.flatMap(name => {
+                const value = name === 'href' ? publicLink(item) : labelOf(item, name);
+                return value === null ? [] : [[name, value]];
+              }));
+              if (values[key] === undefined || found.has(values[key])) continue;
+              if (found.size === 500 || renderedText.length > 4096 || Object.values(values).some(value => value.length > 4096)) {
+                box.scrollTop = original;
+                return fail('OUTPUT_TOO_LARGE');
+              }
+              found.set(values[key], { text: renderedText, attributes: values });
+            }
+            const top = box.scrollTop;
+            box.scrollTop = top + Math.max(200, Math.floor(box.clientHeight * 0.8));
+            await pause();
+            still = box.scrollTop === top && found.size === before ? still + 1 : 0;
+          }
+          box.scrollTop = original;
+          const rows = [...found.values()];
+          return rows.length >= (minRows ?? 1) || !minRows ? success(rows) : fail('LIST_INCOMPLETE');
+        }
         if (op === 'readList') {
           const rows = [];
           for (const item of matches) {

@@ -25,7 +25,7 @@ A recipe contains an `id`, `title`, ordered `steps` and optionally `inputs`. Ide
 | `assertValue` | `target`, either `input` or `value` | Verify that a supported control has the exact expected string value. |
 | `assertValues` | `target`, `input` | Verify the exact values of visible controls in document order. The string input contains a JSON array of strings. |
 | `read` | `target`, `as` | Return the element's rendered text. |
-| `readList` | `target`, `as`, optional `attributes`, `text`, and `waitMs` | Return visible matches as rows with `text` and `attributes`. |
+| `readList` | `target`, `as`, optional `attributes`, `text`, `waitMs`, `minRows`, and `scroll` with `key` | Return visible matches as rows with `text` and `attributes`. |
 | `assert` | `target`, optional `text` or `attribute` and `input` | Check visibility, a rendered text substring, or an exact `aria-label` value from a string input. |
 | `fill` | `target`, `input` | Set a supported form control's value and dispatch input and change events. |
 | `click` | `target` | Click an enabled element. This can submit a transaction. |
@@ -38,6 +38,8 @@ A recipe contains an `id`, `title`, ordered `steps` and optionally `inputs`. Ide
 A step that takes `target` can instead supply a CSS `selector` directly. Every step resolves its selector inside the adapter’s scoped document. A missing or ambiguous single-element target stops the run. Most operations require a visible element. After a write, read back the saved value to check that the app accepted it.
 
 `readList` returns up to 500 visible rows, each with rendered text and the requested public attributes when present. Supported attributes are `aria-label`, `aria-checked`, `aria-selected`, `aria-expanded`, `data-eventid`, `data-calitemid`, `data-datekey`, `label`, `checked`, and `href`. For links, `href` returns the absolute HTTP or HTTPS URL and omits URLs with credentials. The `label` attribute returns the associated form label or explicit ARIA label. For a checkbox, `checked` reports its current state as `"true"` or `"false"`. Use `text` for a case-insensitive substring match and `waitMs` (up to 8000) to wait for a result. An empty list can be legitimate. Add an `assert` on a control unique to the starting view when a recipe needs to distinguish an empty result from the wrong page.
+
+Some pages render a long list only near the viewport and drop rows that scroll far away, such as a photo grid. Add `"scroll": true` and a `key` naming one of the requested `attributes` (for example `"key": "href"`) to read the whole list: the step scrolls the list's container from the top in screen-sized steps, keeps each row once by its key, stops when scrolling no longer moves or finds anything new (or after 40 seconds), and puts the scroll position back. Rows come back in page order, up to 500.
 
 For a selector that matches repeated controls, add `"match": {"text": "Save"}`
 or supply the expected text with `"match": {"input": "choice"}`. The runtime
