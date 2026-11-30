@@ -14,7 +14,7 @@ const fields = {
   assertValues: ['selector', 'input'],
   attach: ['selector', 'input'],
   readAttachment: ['selector', 'as', 'allowedPathPrefix'],
-  readImage: ['selector', 'as', 'size'],
+  readImage: ['selector', 'as', 'size', 'scroll'],
   readFile: ['selector', 'as'],
 };
 const imageSizings = ['google-fife'];
@@ -173,6 +173,8 @@ export function validateRecipe(recipe, adapter) {
         attributes.every(name => typeof name === 'string' &&
           /^(?:aria-(?:label|checked|selected|expanded)|data-(?:eventid|calitemid|datekey|id)|checked|label|href)$/.test(name)), location);
     }
+    // scroll on readImage: find the matched element in a list that renders only rows near the viewport.
+    if (step.op === 'readImage' && step.scroll !== undefined) expect(step.scroll === true && step.match !== undefined, location);
     if (step.op === 'readList') {
       if (step.minRows !== undefined) expect(Number.isInteger(step.minRows) && step.minRows >= 1 && step.minRows <= 500, location);
       if (step.waitMs !== undefined) expect(Number.isInteger(step.waitMs) && step.waitMs >= 0 && step.waitMs <= 8000, location);

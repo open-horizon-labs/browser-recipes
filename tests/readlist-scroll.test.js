@@ -64,10 +64,28 @@ test('a scrolling readList collects every row of a virtualized list, once, in or
   assert.equal(grid.box.scrollTop, 2500, 'the scroll position is put back');
 });
 
+test('a scrolling readImage finds its matched tile in a virtualized list', async t => {
+  const grid = virtualGrid(60);
+  install(t, grid);
+  const fetch = href => executeDom({ origin, paths: ['/share/'], op: 'readImage', selector: 'a', size: 512,
+    match: { attribute: 'href', text: href }, scroll: true });
+  // The tile is found (the image read then fails only because this fake page has no picture).
+  assert.deepEqual(await fetch(`${origin}/share/A/photo/P55`), { ok: false, code: 'IMAGE_UNAVAILABLE' });
+  assert.ok(grid.box.scrollTop >= 5000, 'scrolled down to the tile and left it in view');
+  assert.deepEqual(await fetch(`${origin}/share/A/photo/NOPE`), { ok: false, code: 'TARGET_UNAVAILABLE' });
+  const unscrolled = await executeDom({ origin, paths: ['/share/'], op: 'readImage', selector: 'a', size: 512,
+    match: { attribute: 'href', text: `${origin}/share/A/photo/P1` } });
+  assert.deepEqual(unscrolled, { ok: false, code: 'TARGET_UNAVAILABLE' }, 'without scroll, only rendered tiles');
+});
+
 test('schema: scroll needs a key that is one of the attributes read', () => {
   const recipe = step => ({ id: 'r', title: 'R', steps: [{ as: 'rows', ...list, ...step }] });
   assert.doesNotThrow(() => validateRecipe(recipe({ scroll: true, key: 'href' }), { origin }));
   for (const bad of [{ scroll: true }, { scroll: true, key: 'id' }, { key: 'href' }, { scroll: false, key: 'href' }]) {
     assert.throws(() => validateRecipe(recipe(bad), { origin }), /Invalid recipe step/, JSON.stringify(bad));
   }
+  const image = step => ({ id: 'i', title: 'I', inputs: { url: { type: 'string', required: true } },
+    steps: [{ op: 'readImage', selector: 'a', as: 'image', ...step }] });
+  assert.doesNotThrow(() => validateRecipe(image({ match: { input: 'url', attribute: 'href' }, scroll: true }), { origin, media: {} }));
+  assert.throws(() => validateRecipe(image({ scroll: true }), { origin, media: {} }), /Invalid recipe step/, 'scroll needs a match');
 });

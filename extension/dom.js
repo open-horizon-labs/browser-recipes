@@ -238,7 +238,14 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
     let element;
     let observedTarget = false;
     const listDeadline = Date.now() + waitMs;
-    const deadline = Date.now() + 3500;
+    let deadline = Date.now() + 3500;
+    let search = null;  // scroll search for a matched readImage target in a virtualized list
+    const scroller = start => {
+      for (let node = start?.parentElement; node; node = node.parentElement) {
+        if (/(auto|scroll|overlay)/.test(getComputedStyle(node).overflowY ?? '') && node.scrollHeight > node.clientHeight + 1) return node;
+      }
+      return document.scrollingElement || document.documentElement;
+    };
     const isValueControl = target => target.matches('input:not([type=file]),select,textarea') && !credential(target);
     try {
       for (;;) {
@@ -327,6 +334,21 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
             ? success() : fail('ASSERTION_FAILED');
         }
         // Every readFile match carries the caller's exact file ID, so nested copies of one row are the same file.
+        if (op === 'readImage' && scroll && match && !matches.length && candidates.length) {
+          // Not rendered: scroll the list from the top, a screen at a time, until the match appears.
+          if (!search) {
+            search = { box: scroller(candidates[0]) };
+            search.box.scrollTop = 0;
+            deadline = Date.now() + 40000;
+          } else {
+            const top = search.box.scrollTop;
+            search.box.scrollTop = top + Math.max(200, Math.floor(search.box.clientHeight * 0.8));
+            if (search.box.scrollTop === top) return fail('TARGET_UNAVAILABLE');
+          }
+          if (Date.now() >= deadline) return fail('TARGET_UNAVAILABLE');
+          await new Promise(resolve => setTimeout(resolve, 400));
+          continue;
+        }
         if (matches.length > 1 && op !== 'readFile') return fail('AMBIGUOUS_TARGET');
         element = matches[0];
         if (element && (visible(element) || (op === 'attach' && element.matches('input[type="file"]')))) {
