@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { communityBrowser, communityItems, communitySelection, installState, mergeSources } from '../extension/community.js';
+import { communityBrowser, communityItems, communitySelection, installState, mergeSources, refreshIncluded } from '../extension/community.js';
 import { combined, mergeDefinitions } from '../extension/library.js';
 import { validateBundle } from '../extension/workflow.js';
 
@@ -160,4 +160,27 @@ test('Browse merges the community catalog after the included recipes', async t =
   await refresh.ready;
   const titles = nodes.get('community-results').children.map(row => row.children[0].children[0].textContent);
   assert.deepEqual(titles, ['Google Photos', 'Google Docs, Sheets and Slides', 'Google Drive', 'News']);
+});
+
+
+test('an update moves installed copies of included recipes to this version, and installs nothing new', () => {
+  const list = photos.recipes.find(recipe => recipe.id === 'list-shared-album-photos');
+  const fetchPhoto = photos.recipes.find(recipe => recipe.id === 'fetch-shared-album-photo');
+  const stale = { ...photos, media: { origins: photos.media.origins, sizing: 'google-fife' },
+    recipes: [{ ...fetchPhoto, steps: fetchPhoto.steps.map(({ scroll, ...step }) => step) },
+      { id: 'my-own', title: 'Mine', effect: 'read', inputs: {}, steps: [{ op: 'read', selector: 'h1', as: 'title' }] }] };
+  const other = { id: 'elsewhere', title: 'Elsewhere', origin: 'https://example.test', recipes: [] };
+  const local = { adapters: [stale, other], workflows: [] };
+  const refreshed = refreshIncluded(local, included);
+  const adapter = refreshed.adapters.find(a => a.id === 'google-photos');
+  assert.deepEqual(adapter.media, photos.media, 'adapter settings follow the extension');
+  assert.deepEqual(adapter.recipes.map(r => r.id), ['fetch-shared-album-photo', 'my-own'], 'no new recipe installed');
+  assert.deepEqual(adapter.recipes[0], fetchPhoto, 'an installed included recipe takes this version');
+  assert.equal(adapter.recipes.some(r => r.id === list.id), false);
+  assert.deepEqual(adapter.recipes[1], stale.recipes[1], 'a recipe the extension does not include is kept');
+  assert.equal(refreshed.adapters.find(a => a.id === 'elsewhere'), other);
+  assert.doesNotThrow(() => combined(defaults, refreshed));
+  assert.equal(refreshIncluded(refreshed, included), refreshed, 'nothing to change: same object');
+  const moved = { ...stale, origin: 'https://photos.example.test' };
+  assert.equal(refreshIncluded({ adapters: [moved], workflows: [] }, included).adapters[0], moved, 'another origin is left alone');
 });

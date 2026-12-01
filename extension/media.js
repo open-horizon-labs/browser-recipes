@@ -79,3 +79,85 @@ export async function downloadImage(address, media, fetchImpl = globalThis.fetch
   }
   return { mimeType, base64: btoa(parts.join('')), width, height };
 }
+
+// A page that isn't drawn (a minimized or covered window) never fills in its grid tiles' pictures. An adapter with a
+// linked-page rule lets the background read the picture address from the photo's own page instead. Each rule is a
+// fixed extractor here, never a pattern from a catalog.
+const MAX_PAGE_BYTES = 8 * 1024 * 1024;
+const linkedPages = {
+  // A Google Photos photo page lists the album's photos as ["<photo id>",["<picture address>",width,height,...]: the
+  // entry for the requested photo's ID is its picture.
+  'google-photos': (html, id) => [...html.matchAll(new RegExp(`\\["${id}",\\["(https://[^"\\\\]{1,2048})"`, 'g'))]
+    .map(found => found[1]),
+};
+
+export const linkedPageRules = Object.keys(linkedPages);
+
+// The photo's own page: the exact link the caller asked for, one level below the album the tab shows.
+export function linkedPhotoPage(link, tabUrl, origin) {
+  let linked;
+  let album;
+  try { linked = new URL(link); album = new URL(tabUrl); } catch { return null; }
+  const parent = album.pathname.replace(/\/+$/, '') + '/';
+  const id = linked.pathname.slice(parent.length);
+  if (linked.href !== link || linked.origin !== origin || album.origin !== origin || linked.username ||
+      linked.password || !linked.pathname.startsWith(parent) || !/^photo\/[A-Za-z0-9_-]{8,256}$/.test(id)) return null;
+  return { address: linked.href, id: id.slice('photo/'.length) };
+}
+
+// Google image servers take rendering options after "=" in the last path segment.
+export function sizedPicture(address, media, size) {
+  const source = new URL(address);
+  if (!size) return source.href;
+  const segments = source.pathname.split('/');
+  const name = /^([A-Za-z0-9_-]+)(?:=[A-Za-z0-9_-]*)?$/.exec(segments.pop());
+  if (media.sizing !== 'google-fife' || !name || !Number.isInteger(size)) {
+    throw new ImageError('IMAGE_UNAVAILABLE', 'the picture address is not in the expected form');
+  }
+  source.pathname = [...segments, `${name[1]}=w${size}-h${size}-no`].join('/');
+  return source.href;
+}
+
+export async function pictureFromLinkedPage(page, media, size, fetchImpl = globalThis.fetch) {
+  const extract = Object.hasOwn(linkedPages, media?.linkedPage) ? linkedPages[media.linkedPage] : null;
+  if (!extract) throw new ImageError('IMAGE_UNAVAILABLE', 'the adapter has no photo page rule');
+  let response;
+  try {
+    response = await fetchImpl(page.address, {
+      credentials: 'include', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    throw new ImageError('IMAGE_UNAVAILABLE', 'the photo page download failed');
+  }
+  if (!response.ok || response.redirected || !response.body) {
+    await response.body?.cancel().catch(() => {});
+    throw new ImageError('IMAGE_UNAVAILABLE', `the photo page answered HTTP ${response.status}`);
+  }
+  if (typeOf(response) !== 'text/html') {
+    await response.body.cancel().catch(() => {});
+    throw new ImageError('IMAGE_UNAVAILABLE', 'the photo page is not a web page');
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let html = '';
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.byteLength;
+    if (received > MAX_PAGE_BYTES) {
+      await reader.cancel();
+      throw new ImageError('IMAGE_UNAVAILABLE', 'the photo page is too large');
+    }
+    html += decoder.decode(value, { stream: true });
+  }
+  html += decoder.decode();
+  const found = [...new Set(extract(html, page.id))];
+  if (found.length !== 1) throw new ImageError('IMAGE_UNAVAILABLE', 'the photo page does not name exactly one picture');
+  let source;
+  try { source = new URL(found[0]); } catch { throw new ImageError('IMAGE_UNAVAILABLE', 'the picture address is not valid'); }
+  if (source.protocol !== 'https:' || source.username || source.password || !media.origins.includes(source.origin)) {
+    throw new ImageError('MEDIA_NOT_ALLOWED');
+  }
+  return sizedPicture(source.href, media, size);
+}

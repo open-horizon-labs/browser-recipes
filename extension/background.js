@@ -3,7 +3,7 @@ import {namedAccounts,setAccountLabel} from './accounts.js';
 import { developerObserver } from './dev-observer.js';
 import { createDispatcher, safeError } from './runtime.js';
 import { nativeResponseFrames } from './native-response.js';
-import {fetchCommunity,communitySelection} from './community.js';
+import {fetchCommunity,communitySelection,loadIncluded,refreshIncluded} from './community.js';
 import {mergeDefinitions,updateDefinitions} from './library.js';
 import {bundled} from './settings.js';
 import { RecipeError, originOf, recipeContract } from './schema.js';
@@ -130,7 +130,20 @@ function refreshBridge() {
 }
 
 chrome.runtime.onStartup.addListener(() => void refreshBridge());
-chrome.runtime.onInstalled.addListener(() => void refreshBridge());
+chrome.runtime.onInstalled.addListener(details => {
+  void refreshBridge();
+  if (details?.reason === 'update') void refreshInstalledIncluded();
+});
+
+// After an update, installed copies of included recipes move to this version's (see refreshIncluded).
+async function refreshInstalledIncluded() {
+  try {
+    const included = await loadIncluded();
+    await updateDefinitions(await bundled, local => refreshIncluded(local, included), async () => {});
+  } catch {
+    // The installed copies keep working as they were; Settings can install the included versions again.
+  }
+}
 chrome.alarms.onAlarm.addListener(alarm => {
   if (alarm.name === 'native-bridge') void refreshBridge();
 });
