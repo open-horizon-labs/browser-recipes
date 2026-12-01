@@ -146,16 +146,23 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
     }
 
     // Read the one image the page renders for a link to a child of the current page.
+    // A photo link belongs to the open album: same origin, one level below the album's own path.
+    const albumPhoto = linked => {
+      const parent = location.pathname.replace(/\/+$/, '') + '/';
+      return linked.origin === origin && !linked.username && !linked.password &&
+        !/%(?:25|2e|2f|5c|00)/i.test(linked.pathname) && !/\/\.\.?(?:\/|$)/.test(linked.pathname) &&
+        linked.pathname.startsWith(parent) && linked.pathname.length > parent.length;
+    };
+    // An adapter with a linked-page rule can name the photo's own page instead of a drawn picture: the extension's
+    // background then reads the picture address from that page (media.js). A page that isn't drawn (a minimized or
+    // covered window) never fills in its tiles' pictures, so the tile alone isn't enough.
+    const pageFallback = media?.linkedPage !== undefined;
+
     async function readImage(link) {
       const maxBytes = 8 * 1024 * 1024;
       let linked;
       try { linked = new URL(link.href); } catch { return fail('UNSUPPORTED_CONTROL'); }
-      const parent = location.pathname.replace(/\/+$/, '') + '/';
-      if (!link.matches('a[href]') || linked.origin !== origin || linked.username || linked.password ||
-          /%(?:25|2e|2f|5c|00)/i.test(linked.pathname) || /\/\.\.?(?:\/|$)/.test(linked.pathname) ||
-          !linked.pathname.startsWith(parent) || linked.pathname.length === parent.length) {
-        return fail('PATH_NOT_ALLOWED');
-      }
+      if (!link.matches('a[href]') || !albumPhoto(linked)) return fail('PATH_NOT_ALLOWED');
       const collect = () => {
         const sources = new Set();
         const nodes = [link, ...link.querySelectorAll('*')];
@@ -173,13 +180,16 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
         if (sources.size > 1) return { problem: 'the photo tile shows several images' };
         return sources.size ? { src: [...sources][0] } : null;
       };
-      // A lazily loaded grid sets a tile's picture only once it's on screen: bring it into view and wait.
+      // A lazily loaded grid sets a tile's picture only once it's on screen: bring it into view and wait. With a
+      // linked-page rule the wait is short, because the photo's own page names the picture anyway.
       let found = collect();
-      for (let tries = 0; found === null && tries < 15; tries++) {
+      const pictureDeadline = Date.now() + (pageFallback ? 2000 : 10000);
+      for (let tries = 0; found === null && Date.now() < pictureDeadline; tries++) {
         if (tries === 0) link.scrollIntoView?.({ block: 'center' });
         await new Promise(resolve => setTimeout(resolve, 200));
         found = collect();
       }
+      if ((found === null || found.problem) && pageFallback) return success({ linked: linked.href });
       if (found === null) return fail('IMAGE_UNAVAILABLE', 'the photo tile has no picture yet');
       if (found.problem) return fail('IMAGE_UNAVAILABLE', found.problem);
       let source;
@@ -320,6 +330,14 @@ export async function executeDom({ origin, paths, identity, expected, op, at, co
             ? success() : fail('ASSERTION_FAILED');
         }
         // Every readFile match carries the caller's exact file ID, so nested copies of one row are the same file.
+        if (op === 'readImage' && pageFallback && match && !matches.length && candidates.length) {
+          // The grid is showing but not this photo: name its own page rather than scrolling the volunteer's view.
+          let linked;
+          try { linked = new URL(match.text); } catch { return fail('TARGET_UNAVAILABLE'); }
+          if (linked.href !== match.text) return fail('TARGET_UNAVAILABLE');
+          if (!albumPhoto(linked)) return fail('PATH_NOT_ALLOWED');
+          return success({ linked: linked.href });
+        }
         if (op === 'readImage' && scroll && match && !matches.length && candidates.length) {
           // Not rendered: scroll the list from the top, a screen at a time, until the match appears.
           if (!search) {

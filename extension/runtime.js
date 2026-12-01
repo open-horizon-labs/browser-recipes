@@ -3,7 +3,7 @@ import { adapterGranted, assertSiteOperation, boundAccount, canReadActiveTab, fr
 import { hasOrigin } from './access.js';
 import { readAttachment } from './attachments.js';
 import { FileError, downloadFile } from './files.js';
-import { ImageError, downloadImage } from './media.js';
+import { ImageError, downloadImage, linkedPhotoPage, pictureFromLinkedPage } from './media.js';
 import { executeDom } from './dom.js';
 import { RecipeError, originOf, record, validateInputs, validateRecipe } from './schema.js';
 
@@ -187,14 +187,26 @@ async function runStep(browser, tabId, adapter, step, inputs, identity, recipe) 
   } else if (step.op === 'click') {
     await readyTab(browser, tabId, origin);
   } else if (step.op === 'readImage') {
-    // The page named the picture; the background downloads it from the declared media host.
+    // The page named the picture, or (with a linked-page rule) the photo's own page; the background downloads the
+    // picture from the declared media host.
+    let source = output?.source;
+    if (output && Object.hasOwn(output, 'linked')) {
+      const page = adapter.media?.linkedPage && output.linked === inputs[step.match.input]
+        ? linkedPhotoPage(output.linked, tab.url, adapter.origin) : null;
+      if (!page) throw pageError('PATH_NOT_ALLOWED');
+      try {
+        source = await pictureFromLinkedPage(page, adapter.media, step.size);
+      } catch (error) {
+        throw error instanceof ImageError ? pageError(error.code, error.reason) : pageError('IMAGE_UNAVAILABLE');
+      }
+    }
     let host;
-    try { host = new URL(output?.source).origin; } catch { throw pageError('IMAGE_UNAVAILABLE'); }
+    try { host = new URL(source).origin; } catch { throw pageError('IMAGE_UNAVAILABLE'); }
     if (!adapter.media?.origins?.includes(host)) throw pageError('MEDIA_NOT_ALLOWED');
     await assertPermission(browser, host);
     let image;
     try {
-      image = await downloadImage(output.source, adapter.media);
+      image = await downloadImage(source, adapter.media);
     } catch (error) {
       throw error instanceof ImageError ? pageError(error.code, error.reason) : pageError('IMAGE_UNAVAILABLE');
     }

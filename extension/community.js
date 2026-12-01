@@ -14,6 +14,33 @@ export async function loadIncluded() {
   return validateBundle(await response.json());
 }
 
+// Installed copies of included definitions follow the extension version. An update never touches the installed
+// library by itself, so a fix to an included recipe would otherwise reach only people who install it afterwards.
+// After an update, each installed adapter this version includes (same ID and origin) takes the included adapter's
+// settings and its versions of the recipes already installed. Nothing new is installed, and recipes the extension
+// doesn't include stay as they are. Returns the same object when nothing changes.
+export function refreshIncluded(local, included) {
+  const shipped = new Map(included.adapters.map(adapter => [adapter.id, adapter]));
+  const shippedWorkflows = new Map(included.workflows.map(workflow => [workflow.id, workflow]));
+  let changed = false;
+  const adapters = local.adapters.map(adapter => {
+    const update = shipped.get(adapter.id);
+    if (!update || update.origin !== adapter.origin) return adapter;
+    const recipes = adapter.recipes.map(recipe => update.recipes.find(item => item.id === recipe.id) ?? recipe);
+    const next = {...update, recipes};
+    if (JSON.stringify(next) === JSON.stringify(adapter)) return adapter;
+    changed = true;
+    return next;
+  });
+  const workflows = local.workflows.map(workflow => {
+    const update = shippedWorkflows.get(workflow.id);
+    if (!update || JSON.stringify(update) === JSON.stringify(workflow)) return workflow;
+    changed = true;
+    return update;
+  });
+  return changed ? {...local, adapters, workflows} : local;
+}
+
 // Included definitions are known to run on this extension version, so they replace community copies with the same ID.
 export function mergeSources(included, community) {
   const adapters = new Set(included.adapters.map(adapter => adapter.id));

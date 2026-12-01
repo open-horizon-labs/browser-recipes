@@ -21,7 +21,8 @@
           "https://photos.fife.usercontent.google.com",
           "https://lh3.googleusercontent.com"
         ],
-        "sizing": "google-fife"
+        "sizing": "google-fife",
+        "linkedPage": "google-photos"
       },
       "recipes": [
         {

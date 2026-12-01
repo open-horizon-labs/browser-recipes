@@ -18,6 +18,8 @@ const fields = {
   readFile: ['selector', 'as'],
 };
 const imageSizings = ['google-fife'];
+// Fixed extractors in media.js that read a photo's picture address from its own page.
+const linkedPageRules = ['google-photos'];
 const placeholderSegment = /^\{[a-z][a-z0-9-]{0,31}\}$/;
 const placeholders = value => [...value.matchAll(/\{([a-z][a-z0-9-]{0,31})\}/g)].map(match => match[1]);
 
@@ -259,12 +261,13 @@ export function validateCatalog(catalog) {
       expect(string(adapter.identity.selector,512) && [undefined,'aria-label','title'].includes(adapter.identity.attribute),'adapter account check');
     }
     if (adapter.media !== undefined) {
-      shape(adapter.media, ['origins', 'sizing'], 'adapter media');
+      shape(adapter.media, ['origins', 'sizing', 'linkedPage'], 'adapter media');
       expect(Array.isArray(adapter.media.origins) && adapter.media.origins.length > 0 && adapter.media.origins.length <= 8 &&
         new Set(adapter.media.origins).size === adapter.media.origins.length &&
         adapter.media.origins.every(origin => typeof origin === 'string' && origin.startsWith('https://') &&
           originOf(origin) === origin && !origin.includes('*')) &&
-        (adapter.media.sizing === undefined || imageSizings.includes(adapter.media.sizing)), 'adapter media');
+        (adapter.media.sizing === undefined || imageSizings.includes(adapter.media.sizing)) &&
+        (adapter.media.linkedPage === undefined || linkedPageRules.includes(adapter.media.linkedPage)), 'adapter media');
     }
     if (adapter.files !== undefined) {
       const files = adapter.files;
