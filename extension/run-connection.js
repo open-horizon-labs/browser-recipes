@@ -135,45 +135,61 @@ export async function findAccountTab(browser, adapter, identity, tabId, entryPat
   const matchesPage = tab => recipePage(tab,entryPath,accountPrefix);
   const existing = tabId == null ? null : await getTab(browser,tabId);
   const tabs = existing ? [existing] : (await browser.tabs.query({})).filter(t =>
-    tabState(adapter,t) === 'app' && matchesPage(t) && !t.active).sort((a,b) => a.id-b.id);
+    tabState(adapter,t) === 'app' && !t.pendingUrl && t.status !== 'loading' &&
+    (!t.active || !adapter.backgroundOnly || canReadActiveTab(adapter,recipe,t)))
+    .sort((a,b) => Number(matchesPage(b))-Number(matchesPage(a)) || Number(a.active)-Number(b.active) || a.id-b.id);
   let handoff;
   for (const tab of tabs) {
     const state = tabState(adapter,tab);
     const connection = {adapterId:adapter.id,tabId:tab.id};
     if (state === 'auth' || state === 'unknown') return {...connection,needsAuth:true};
     if (state !== 'app') fail('ORIGIN_CHANGED','The account tab left the approved app.');
-    if (tab.active && (identity || adapter.backgroundOnly && !canReadActiveTab(adapter,recipe,tab))) return {...connection,needsBackground:true};
+    if (tab.active && adapter.backgroundOnly && !canReadActiveTab(adapter,recipe,tab)) return {...connection,needsBackground:true};
     try {
       if (!await inspectApp(browser,adapter,tab,identity,recipe)) {
         if (!matchesPage(tab)) {
-          await browser.tabs.update(tab.id,{url:new URL(entryPath,adapter.origin).href});
-          return await waitForAccount(browser,adapter,identity,tab.id);
+          // Keep the user's existing app page intact when the recipe requires a different route.
+          const url = new URL(entryPath,adapter.origin);
+          const path = new URL(tab.url).pathname;
+          if (accountPrefix && path.startsWith(accountPrefix)) {
+            const account = path.slice(accountPrefix.length).split('/')[0];
+            const base = accountPrefix.slice(0,-1).replace(/[^/]+$/,'');
+            if (/^[a-zA-Z0-9_-]+$/.test(account) && entryPath.startsWith(base))
+              url.pathname = accountPrefix + account + '/' + entryPath.slice(base.length);
+          }
+          const next = await browser.tabs.create({url:url.href,active:false,windowId:tab.windowId});
+          return waitForAccount(browser,adapter,identity,next.id,recipe);
         }
         return connection;
       }
     } catch (error) {
       if (!['ACCOUNT_CHANGED','ACCOUNT_UNAVAILABLE'].includes(error.code)) throw error;
       if (!existing && error.code === 'ACCOUNT_CHANGED') continue;
+      handoff ??= {...connection,needsAccountReview:true};
+      continue;
     }
     handoff ??= {...connection,needsAuth:true};
   }
   if (handoff) return handoff;
   const path = entryPath ?? adapter.auth?.entryPath ?? adapter.paths?.[0] ?? '/';
   const tab = await browser.tabs.create({url:new URL(path,adapter.origin).href,active:false});
-  return await waitForAccount(browser,adapter,identity,tab.id);
+  return await waitForAccount(browser,adapter,identity,tab.id,recipe);
 }
 
-async function waitForAccount(browser,adapter,identity,id) {
+async function waitForAccount(browser,adapter,identity,id,recipe) {
   const until = Date.now()+8000;
   let tab;
   do {
     tab = await getTab(browser,id);
     if (!tab) fail('TAB_CLOSED','The new account tab was closed.');
-    if (tab.status !== 'loading' && !tab.pendingUrl && tabState(adapter,tab) !== 'unknown') break;
-    await new Promise(resolve=>setTimeout(resolve,100));
+    if (tab.status !== 'loading' && !tab.pendingUrl && tabState(adapter,tab) !== 'unknown') {
+      const connection = await findAccountTab(browser,adapter,identity,id,undefined,undefined,recipe);
+      if (!connection.needsAccountReview || Date.now() >= until) return connection;
+      // The browser load event can precede the account widget in a signed-in SPA.
+    }
+    await new Promise(resolve=>setTimeout(resolve,200));
   } while (Date.now()<until);
-  // A redirect to a recognized sign-in page can be handed off without inspecting it.
-  return findAccountTab(browser,adapter,identity,id);
+  return findAccountTab(browser,adapter,identity,id,undefined,undefined,recipe);
 }
 
 // The message dispatcher restricts this to an explicit action on the extension page.

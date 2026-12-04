@@ -13,4 +13,4 @@ license = {text = "Apache-2.0"}
 browser-recipes = "browser_recipes:main"
 
 [tool.setuptools]
-py-modules = ["browser_recipes", "bridge_transport"]
+py-modules = ["browser_recipes", "bridge_transport", "workflow_runner"]

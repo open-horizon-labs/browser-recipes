@@ -2,7 +2,7 @@
 
 **Status: published, unlisted.** [Browser Recipes in the Chrome Web Store](https://chromewebstore.google.com/detail/browser-recipes/lgddpblpdcbipdfbpnchigiiphakkohd), item ID `lgddpblpdcbipdfbpnchigiiphakkohd`. Version 0.2.0 is published (readFile, and the Google Docs and Google Drive recipes). The development build in [CONTRIBUTING.md](../CONTRIBUTING.md#load-a-development-build) is for contributors only.
 
-The listing is for the general Browser Recipes extension, not for one site or workflow. It installs the runtime with no site access, and users then add recipes from Settings: the reviewed included recipes, the community catalog, or a file. Every user-facing install instruction points to this one listing.
+The listing is for the general Browser Recipes extension, not for one site or workflow. It installs the runtime with no site access, and users then add recipes from Settings: the community catalog or a file. Every user-facing install instruction points to this one listing.
 
 This page lists what the publisher has to do, the listing text and privacy answers drafted for their review, and the parts of setup the store release doesn't cover. Update the status line and add the listing URL when the item is approved.
 
@@ -33,7 +33,7 @@ npm run build
 npm run package:store
 ```
 
-`package:store` checks `dist/` against the store's upload rules, checks that `included.json` is packaged so Settings can offer the reviewed included recipes, and writes `release/browser-recipes-<version>-chrome-web-store.zip` with `manifest.json` at the root. It refuses to write the ZIP while a problem remains, such as a missing or wrongly sized 128x128 icon. The ZIP is only for uploading to the dashboard. Don't give it to users as an install.
+`package:store` checks `dist/` against the store's upload rules, checks for obsolete bundled recipes, and writes `release/browser-recipes-<version>-chrome-web-store.zip` with `manifest.json` at the root. It refuses to write the ZIP while a problem remains, such as a missing or wrongly sized 128x128 icon. The ZIP is only for uploading to the dashboard. Don't give it to users as an install.
 
 ## Draft listing text (for the publisher to review)
 

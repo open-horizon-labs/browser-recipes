@@ -1,3 +1,4 @@
+import {addGoogleCalendarSources} from './google-calendar-source.js';
 import { requestedRange, readCalendarRange } from './calendar-range.js';
 import { adapterGranted, assertSiteOperation, boundAccount, canReadActiveTab, frameTarget, withinPaths } from './scope.js';
 import { hasOrigin } from './access.js';
@@ -302,6 +303,13 @@ export function createDispatcher(browser, loadCatalog) {
           }
         }
         completed.push({ step: offset + 1, op: step.op, elapsedMs: Math.round(performance.now() - stepStartedAt) });
+      }
+      if (adapter.id === 'google-calendar' && recipe.id === 'read-calendar-week' && Array.isArray(outputs.events)) {
+        outputs.events = addGoogleCalendarSources(outputs.events, outputs["calendar-identities"]);
+        metadata.events = outputs.events;
+        if (new TextEncoder().encode(JSON.stringify(metadata)).length > MAX_METADATA_OUTPUT_BYTES) {
+          throw pageError('OUTPUT_TOO_LARGE');
+        }
       }
       return { runId, outputs };
     } catch (cause) {

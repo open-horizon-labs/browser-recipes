@@ -37,12 +37,7 @@ export async function storeProblems(manifest, readFile) {
     else if (!size) problems.push(`Icon ${icon} is not a PNG`);
     else if (size.width !== 128 || size.height !== 128) problems.push(`Icon ${icon} is ${size.width}x${size.height}, expected 128x128`);
   }
-  // Settings offers the reviewed recipes from included.json without a network request or file import.
-  const included = await readFile('included.json');
-  if (!included) problems.push('included.json is missing: Settings would not offer the included recipes');
-  else {
-    try { JSON.parse(new TextDecoder().decode(included)); } catch { problems.push('included.json is not valid JSON'); }
-  }
+  if (await readFile('included.json')) problems.push('Remove the obsolete included.json from the package');
   return problems;
 }
 

@@ -3,8 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import { pngSize, storeProblems } from '../scripts/store-package.js'
 
-const included = new TextEncoder().encode('{"adapters":[]}')
-const files = icon => async path => (path === 'included.json' ? included : icon)
+const files = icon => async path => (path === 'included.json' ? null : icon)
 
 function png(width, height) {
   const bytes = new Uint8Array(24)
@@ -33,7 +32,7 @@ test('reports a pinned key, a bad version, and a wrong or missing icon', async (
   assert.match(problems.join('\n'), /version/)
   assert.match(problems.join('\n'), /64x64/)
   assert.match((await storeProblems(ready, files(null))).join(), /icons\/128.png is missing/)
-  assert.match((await storeProblems(ready, async path => path === 'included.json' ? null : png(128, 128))).join(), /included\.json is missing/)
+  assert.match((await storeProblems(ready, async path => path === 'included.json' ? new Uint8Array() : png(128, 128))).join(), /obsolete included\.json/)
 })
 
 test('the source manifest lists what still blocks a store upload', async () => {

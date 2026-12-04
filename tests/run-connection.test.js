@@ -129,7 +129,7 @@ test('a labeled run opens an inactive app tab, hands off sign-in, and verifies t
   assert.deepEqual(calls,[]);
   opened.url = adapter.origin+'/app/week';
   identifyAs({ok:true,value:'other@example.com'});
-  assert.equal((await findAccountTab(browser,a,identity,8)).needsAuth,true);
+  assert.equal((await findAccountTab(browser,a,identity,8)).needsAccountReview,true);
   identifyAs({ok:true,value:identity});
   assert.deepEqual(await findAccountTab(browser,a,identity,8),{adapterId:'app',tabId:8});
   assert.ok(calls.every(([op])=>op==='inspect'));
@@ -167,4 +167,22 @@ test('resuming an in-place read accepts the signed-in app page while it is selec
   assert.equal((await resolveConnection(browser,[a],role,7,recipe)).needsAuth,false);
   const {findRecipeTab} = await import('../extension/run-connection.js');
   assert.equal((await findRecipeTab(browser,a,recipe,7)).tabId,7);
+});
+
+test('labeled read verifies foreground pages across windows and skips a different signed-in identity', async () => {
+  const {findAccountTab} = await import('../extension/run-connection.js');
+  const {browser,tab,calls} = fixture('https://app.example/app/week');
+  const a = {...adapter,identity:{selector:'.account'}};
+  tab.active = true;
+  const other = {...tab,id:8,windowId:4,active:false};
+  browser.tabs.query = async q => { assert.deepEqual(q,{}); return [other,tab]; };
+  const inspected = [];
+  browser.scripting.executeScript = async ({target}) => {
+    inspected.push(target.tabId);
+    return [{result:{ok:true,value:target.tabId === 7 ? 'mine' : 'other'}}];
+  };
+  assert.deepEqual(await findAccountTab(browser,a,'mine',null,'/app/week'),
+    {adapterId:'app',tabId:7});
+  assert.deepEqual(inspected,[8,7]);
+  assert.deepEqual(calls,[]);
 });

@@ -268,3 +268,24 @@ test('bounded calendar reads switch Day to Week in the selected account and pres
     assert.equal(tabs[0].url,scoped + to);
   }
 });
+
+test('the Google week recipe returns the calendar for each visible event', async () => {
+  const {browser} = mockBrowser();
+  const calendarId = 'shared@group.calendar.google.com';
+  const encode = text => Buffer.from(text).toString('base64url');
+  const event = {text:'Busy',attributes:{'data-eventid':encode('event-key ' + calendarId)}};
+  const sidebar = {text:'Shared calendar',attributes:{'data-id':encode(calendarId)}};
+  const recipe = {
+    id:'read-calendar-week', title:'Read week',
+    steps:[
+      {op:'readList',selector:'.event',as:'events'},
+      {op:'readList',selector:'.calendar',as:'calendar-identities'},
+    ],
+  };
+  const google = {...adapter,id:'google-calendar',recipes:[recipe]};
+  browser.scripting.executeScript = async ({args:[operation]}) =>
+    [{result:{ok:true,value:operation.selector === '.event' ? [event] : [sidebar]}}];
+  const dispatch = createDispatcher(browser,async () => [google]);
+  const result = await dispatch('run',{tabId:44,adapterId:google.id,recipeId:recipe.id,inputs:{}});
+  assert.deepEqual(result.outputs.events,[{...event,calendarId,calendarName:'Shared calendar'}]);
+});

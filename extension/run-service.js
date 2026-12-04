@@ -128,6 +128,7 @@ export function createRunService({browser,loadBundle,dispatch,allowModel,allowRe
   async function start(args,caller,interactive=false) {
     const bundle = await loadBundle();
     const def = definitionFor(bundle,args);
+    if (args.readOnly) requireValue(def.recipe && recipeContract(def.recipe).effect === 'read','Expected a read-only recipe.');
     const id = args.runId ?? uuid();
     requireValue(typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id),'Invalid run ID.');
     return navigator.locks.request(key(id),async () => {
@@ -141,6 +142,15 @@ export function createRunService({browser,loadBundle,dispatch,allowModel,allowRe
       requireValue(def.workflow || args.accounts === undefined,'Use account for a recipe.');
       requireValue(labels === undefined || record(labels),'Provide account labels keyed by workflow role.');
       const roles = def.workflow?.tabs ?? {target:{adapterId:def.adapter.id}};
+      const remote = args.remoteAccounts ?? {};
+      requireValue(record(remote),'Provide remote accounts keyed by role.');
+      for (const [role,label] of Object.entries(remote)) {
+        requireValue(caller === 'terminal' && def.workflow && Object.hasOwn(roles,role) &&
+          typeof label === 'string' && label.trim() && !Object.hasOwn(labels ?? {},role) && args.tabs?.[role] == null &&
+          def.workflow.steps.filter(s => s.tab === role).every(s => s.op === 'recipe' && s.effect === 'read') &&
+          !def.workflow.steps.some(s => ['agent','connector'].includes(s.op)) && !args.reviewRecipes,
+          'Remote roles require read recipes and a deterministic workflow.');
+      }
       const named = {};
       for (const [role,label] of Object.entries(labels ?? {})) {
         requireValue(Object.hasOwn(roles,role) && args.tabs?.[role] == null && (def.workflow || args.tabId == null),
@@ -171,7 +181,7 @@ export function createRunService({browser,loadBundle,dispatch,allowModel,allowRe
       const recipeId = def.recipe?.id ?? def.workflow.steps.find(s=>s.tab===role && s.op==='recipe')?.recipeId;
       const entry = adapter.recipes.find(r=>r.id===recipeId);
       const entryPath = data.connections?.[role] && Object.values(data.entries).some(e=>!e.pending) ? undefined : entry?.entryPath;
-      return findAccountTab(browser,adapter,identity,data.tabs[role],entryPath,entry?.accountPrefix);
+      return findAccountTab(browser,adapter,identity,data.tabs[role],entryPath,entry?.accountPrefix,entry);
     }
     if (def.recipe && data.args.autoConnect === true)
       return findRecipeTab(browser,def.adapter,def.recipe,data.tabs[role]);
@@ -209,6 +219,7 @@ export function createRunService({browser,loadBundle,dispatch,allowModel,allowRe
     }
     try {
       for (const [role,definition] of Object.entries(roles)) {
+        if (Object.hasOwn(data.args.remoteAccounts ?? {},role)) continue;
         const boundRole = data.connections?.[role] ? {adapterId:data.connections[role]} : definition;
         let connection;
         try {
@@ -243,10 +254,16 @@ export function createRunService({browser,loadBundle,dispatch,allowModel,allowRe
       // A standalone recipe uses the same approval and uncertainty checkpoints as a workflow step.
       const program = def.workflow ?? {steps:[{id:def.recipe.id,label:def.title,op:'recipe',tab:'target',
         recipeId:def.recipe.id,effect:recipeContract(def.recipe).effect}]};
-      await driveWorkflow({workflow:program,reviewRecipes:data.args.reviewRecipes === true,recipeInputs:def.recipe ? {[def.recipe.id]:data.args.inputs ?? {}} : {},tabs:new Map(Object.entries(data.tabs)),results:entries,
+      await driveWorkflow({workflow:program,remoteRoles:Object.keys(data.args.remoteAccounts ?? {}),reviewRecipes:data.args.reviewRecipes === true,recipeInputs:def.recipe ? {[def.recipe.id]:data.args.inputs ?? {}} : {},tabs:new Map(Object.entries(data.tabs)),results:entries,
         initialInputs:def.workflow ? workflowFields(def.workflow,data.args.inputs) : {},
         executeRecipe:async (step,inputs,tabId) => {
           const item = touch(step);
+          if (Object.hasOwn(data.args.remoteAccounts ?? {},step.tab)) {
+            const adapterId = roles[step.tab].adapterId;
+            const answer = await ask(step,'remote-read',{id:step.id+'/remote-read',role:step.tab,
+              account:data.args.remoteAccounts[step.tab],adapterId,recipeId:step.recipeId,inputs});
+            return {adapterId,outputs:answer.value};
+          }
           if (!def.workflow) {
             const response = await dispatch('run',{tabId,adapterId:def.adapter.id,recipeId:def.recipe.id,inputs},run.runId,data.named?.target?.identity);
             return {...response,adapterId:def.adapter.id};
@@ -431,11 +448,17 @@ export function createRunService({browser,loadBundle,dispatch,allowModel,allowRe
         const definition = bound ? {adapterId:bound} : def.workflow?.tabs[role] ?? {adapterId:def.adapter.id};
         try {
           const connection = await runConnection(data,def,role,definition);
-          if (connection.needsAccountReview || connection.needsBackground || connection.needsAuth || connection.missingTab) return run;
+          if (connection.needsAccountReview || connection.needsAuth || connection.missingTab ||
+              (connection.needsBackground && tag === 'background-tab')) return run;
+          // Once the app regains the tab, drive can issue its background-only checkpoint.
           data.tabs[role] = connection.tabId;
         } catch (error) {
-          if (['ACCOUNT_CHANGED','ACCOUNT_UNAVAILABLE','ACTIVE_TAB','TAB_REQUIRED','ORIGIN_CHANGED','FRAME_UNAVAILABLE'].includes(error.code)) return run;
-          throw error;
+          if (error.code === 'ACTIVE_TAB') {
+            if (tag === 'background-tab') return run;
+          } else {
+            if (['ACCOUNT_CHANGED','ACCOUNT_UNAVAILABLE','TAB_REQUIRED','ORIGIN_CHANGED','FRAME_UNAVAILABLE'].includes(error.code)) return run;
+            throw error;
+          }
         }
       }
       if (!connectionTags.has(tag) && tag !== 'interrupt-check') {

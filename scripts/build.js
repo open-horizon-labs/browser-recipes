@@ -1,7 +1,10 @@
-import { cp, mkdir } from 'node:fs/promises';
+import { cp, mkdir, unlink } from 'node:fs/promises';
 import { build } from 'esbuild';
 
 await mkdir('dist', { recursive: true });
+await unlink('dist/included.json').catch(error => {
+  if (error.code !== 'ENOENT') throw error;
+});
 await build({
   entryPoints: ['extension/background.js', 'extension/options.js', 'extension/runner.js', 'extension/agent-ui.js', 'extension/run-ui.js'],
   outdir: 'dist',
@@ -11,7 +14,7 @@ await build({
 });
 await cp('extension/manifest.source.json', 'dist/manifest.json');
 await Promise.all(
-  ['panel-sizing.js', 'options.html', 'options.css', 'runner.html', 'runner.css', 'agent.html', 'agent.css', 'runs.html', 'runs.css', 'catalog.json', 'included.json', 'THIRD_PARTY_NOTICES.txt'].map(
+  ['panel-sizing.js', 'options.html', 'options.css', 'runner.html', 'runner.css', 'agent.html', 'agent.css', 'runs.html', 'runs.css', 'catalog.json', 'THIRD_PARTY_NOTICES.txt'].map(
     file => cp(`extension/${file}`, `dist/${file}`)
   )
 );

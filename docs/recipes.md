@@ -115,11 +115,9 @@ A folder view lists many files, so the open page isn't the file. Declare `item` 
 
 The page step finds visible elements under the target whose `data-id` equals the input, and returns only that ID. Several matches with the same ID, such as a row and a cell inside it, count as one file. If the page doesn't list that ID, the run fails with `TARGET_UNAVAILABLE` and nothing is fetched. The background then builds the address from the declared host as above, with `item` filled from the page and the other values from the path or `defaults`. `item` can't also appear in a page template or `defaults`, and with `item` set, a template may be a plain path with no values. To show the caller which IDs exist, use `readList` with `attributes: ["data-id"]`.
 
-## Included recipes
+## Distribute recipes
 
-`extension/included.json` lists reviewed catalog definitions that ship with the extension. Settings shows them under **Community catalog** before any network request, marked **Included**. Nothing is installed or granted until the user chooses **Install**, then grants the site under **Site access**. When the community catalog loads, an included adapter replaces the community copy with the same ID, because the included copy is known to run on this extension version. `catalog.json`, the set of always-installed definitions, stays empty.
-
-Copy definitions into `included.json` only from a reviewed catalog commit, for example with `node scripts/pack.mjs --adapters-only` in the catalog checkout, and keep them free of account, album or document identifiers. `tests/included.test.js` checks the file. An extension update can change `included.json`; installed copies change only when the user chooses **Update**.
+Publish shared adapters, recipes, and workflows in the [Browser Recipes Catalog](https://github.com/open-horizon-labs/browser-recipes-catalog). Users can install catalog items from Settings or import definitions from a file. The extension ships with an empty library, and users grant site access separately.
 
 ## Repair a failed recipe
 
