@@ -80,6 +80,12 @@ li, .actions { display: flex; align-items: center; flex-wrap: wrap; justify-cont
     --danger: #ffb4b1;
   }
 }
+/* Match the PoC's compact text at 320px and the full-page scale at 640px. */
+:root.docked {
+  font-size: clamp(.8125rem, calc(.6875rem + .625vw), .9375rem);
+  zoom: var(--tab-zoom, 1);
+}
+.docked body { font-size: 1rem; }
 ::selection { background: var(--accent); color: var(--on-accent); }
 body main { padding: clamp(1rem, 4vw, 2.5rem); }
 body h1 { margin: 0; font-size: 1.85rem; font-weight: 710; letter-spacing: -.035em; }

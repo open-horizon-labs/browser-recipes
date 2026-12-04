@@ -11,7 +11,7 @@ await build({
 });
 await cp('extension/manifest.source.json', 'dist/manifest.json');
 await Promise.all(
-  ['options.html', 'options.css', 'runner.html', 'runner.css', 'agent.html', 'agent.css', 'runs.html', 'runs.css', 'catalog.json', 'included.json', 'THIRD_PARTY_NOTICES.txt'].map(
+  ['panel-sizing.js', 'options.html', 'options.css', 'runner.html', 'runner.css', 'agent.html', 'agent.css', 'runs.html', 'runs.css', 'catalog.json', 'included.json', 'THIRD_PARTY_NOTICES.txt'].map(
     file => cp(`extension/${file}`, `dist/${file}`)
   )
 );
