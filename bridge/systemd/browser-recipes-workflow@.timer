@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Browser Recipes workflow %i for scheduled or pending work
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

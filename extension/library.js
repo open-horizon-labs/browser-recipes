@@ -1,5 +1,6 @@
 // Catalog packages are a transport format. Installed definitions have independent keys.
 import {unpackCatalog, validateBundle, roleAdapters} from './workflow.js';
+import {RecipeError, record, validateRecipe} from './schema.js';
 
 const names = ['adapters', 'recipes', 'workflows'];
 let database;
@@ -93,6 +94,25 @@ export async function updateDefinitions(defaults, change, afterCommit) {
     return installed;
   });
 }
+export function replaceInstalledRecipe(local, args) {
+  if (!record(args) || Object.keys(args).some(key => !['adapterId','recipe'].includes(key)) ||
+      typeof args.adapterId !== 'string' || !record(args.recipe) || typeof args.recipe.id !== 'string') {
+    throw new RecipeError('INVALID_ARGUMENTS','Provide adapterId and a complete recipe definition.');
+  }
+  const {adapterId, recipe} = args;
+  const adapter = local.adapters.find(item => item.id === adapterId);
+  if (!adapter?.recipes.some(item => item.id === recipe.id)) {
+    throw new RecipeError('RECIPE_NOT_INSTALLED','Choose an installed, editable recipe with the same ID.');
+  }
+  validateRecipe(recipe,adapter);
+  return {
+    ...local,
+    adapters: local.adapters.map(item => item === adapter
+      ? {...adapter,recipes:adapter.recipes.map(old => old.id === recipe.id ? recipe : old)}
+      : item),
+  };
+}
+
 export function removeDefinition(local, all, kind, id, adapterId) {
   const users = all.workflows.filter(w => kind === 'adapter'
     ? Object.values(w.tabs).some(role => roleAdapters(role).includes(id))

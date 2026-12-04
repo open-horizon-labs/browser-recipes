@@ -1,0 +1,8 @@
+[Unit]
+Description=Run Browser Recipes workflow %i
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=%h/.local/bin/browser-recipes workflow run %i --preset %i --if-due
+StandardOutput=null

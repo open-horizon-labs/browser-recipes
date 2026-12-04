@@ -18,9 +18,25 @@ pipx install ./bridge
    ```
 
    For unbranded Chromium, add `--browser chromium`. On Linux, use `--browser browseros-neo` for BrowserOS neo with the `browser-claw` profile directory.
-3. In Browser Recipes Settings, enable **Allow programs on this computer to run recipes**. One browser connection can use the bridge at a time.
+3. In Browser Recipes Settings, enable **Allow programs on this computer to run recipes**. Enable it in each profile that should accept CLI requests.
 
 Check the connection with `browser-recipes tabs`. The Linux checkout command `./bridge/browser-recipes` also works for existing installations.
+
+### Select a connected browser profile
+
+Each updated extension profile registers a persistent ID with the updated native host. List the connected IDs, inspect their account labels, and give an ID a local name for scripts.
+
+```sh
+browser-recipes profiles
+browser-recipes --profile PROFILE_ID accounts.list
+browser-recipes --profile PROFILE_ID profiles.label work
+browser-recipes --profile work tabs
+browser-recipes --profile work run --adapter outlook --account alixpartners --recipe read-calendar-week
+```
+
+A single connection is selected automatically. With several connected profiles, a flag-based recipe run selects the one that has the requested adapter and account label. If multiple profiles match, supply `--profile`. Other commands, including workflow previews and follow-up run commands, take an explicit profile when several are connected. A workflow executes in one profile.
+
+An older native host or extension appears as `default`. The CLI can discover existing tabs for a read-only recipe in that profile when the requested account matches the adapter’s pinned identity. Update both components to use persistent IDs and multiple simultaneous connections. Profile names are local to this desktop account.
 
 ### Windows: agents inside a packaged app
 
@@ -69,6 +85,18 @@ With terminal access enabled, a local caller can review and install a published 
 
 At a workflow's pending agent step, `runs.agentReview` returns the model inputs and attachment list for the current `runId` and `actionId`. A local caller can then use `runs.agent` with the same IDs, a reviewed prompt, model and selected attachment indices. Both operations enforce the extension's site-sharing settings. This uses the signed-in ChatGPT plan. Inspect the returned text before using `runs.resume` to accept it.
 
+## Update an installed recipe
+
+Enable **Allow programs on this computer to run recipes** in Browser Recipes Settings. Pass the installed adapter ID and a JSON file containing the complete recipe with its existing ID.
+
+```sh
+browser-recipes --profile Artium recipes.update --adapter google-calendar --file read-calendar-week.json
+```
+
+Use `--file -` to pipe the recipe JSON through stdin. Clients can also call `recipes.update` with an object containing `adapterId` and `recipe`. Omit `--profile` if only one browser profile is connected.
+
+The library validates the replacement against the installed adapter and checks dependent workflows before saving. The command replaces one editable recipe and leaves the adapter, site permissions, and sibling recipes as they were. The next run uses the saved definition. Pending runs detect definition changes before resuming.
+
 ## Run by account label
 
 In **Settings → Site access**, enter the exact identity shown by the app, enter an integration account label, and choose **Label this account**. You can name multiple identities for one adapter. To label an account already pinned in Settings from the CLI:
@@ -83,7 +111,7 @@ browser-recipes runs.start '{"kind":"workflow","workflowId":"outlook-to-google-c
 
 Add `--inputs '{"first-day":"2026-11-08","last-day":"2026-11-14"}'` for a date range. For string values, you can also repeat `--input NAME=VALUE` as in `workflow preview`.
 
-The extension looks for an inactive app tab and verifies the signed-in identity before using it. If it needs a new tab, it opens the recipe’s entry path (or the adapter’s app entry) in the background. A connection that needs sign-in returns a waiting run with a `pending.reviewUrl`. Open the review, choose **Open app in browser**, sign in, then return to the review to resume. The extension checks the identity again. Existing callers can still supply tab IDs.
+The extension looks for matching tabs across the selected profile’s windows and verifies the signed-in identity before using one. A background-only adapter retains its foreground restrictions. If it needs a new tab, it opens the recipe’s entry path (or the adapter’s app entry) in the background. A connection that needs sign-in returns a waiting run with a `pending.reviewUrl`. Open the review, choose **Open app in browser**, sign in, then return to the review to resume. The extension checks the identity again. Existing callers can still supply tab IDs.
 
 ## Preview a workflow from a script
 
@@ -98,3 +126,25 @@ browser-recipes workflow preview outlook-to-google-calendar \
 ```
 
 Read `status` in the JSON response. At a selection, `preview` includes `choices` and `details`. At a write approval, sign-in, missing input, or attachment review, `waiting` identifies the pending action. A read-only workflow that finishes without a selection returns `completed` and its result. Errors exit nonzero. The CLI handles run and action IDs internally. Use `--model` to select a different available model.
+
+## Run a saved workflow
+
+Install a workflow in the controlling profile with its required adapters already installed.
+
+```sh
+jq '{workflow:.}' path/to/workflow.json | browser-recipes --profile work workflows.install -
+browser-recipes workflow run example --preset example
+browser-recipes workflow status example --preset example
+browser-recipes workflow open example --preset example
+```
+
+Save the invocation as a private JSON file in `~/.config/browser-recipes/example.json` or pass its path. A minimal preset has `workflow`, `profile`, `accounts` keyed by role, and `inputs`. Use `timezone` with `{"daysFromToday": 0}` for a rolling date. The runner fixes those dates at the start of each run.
+
+* Bind a read in another profile with `"remoteRoles":{"source":{"profile":"personal","account":"me"}}`. Cross-profile workflows support deterministic steps. Browser Recipes checks the remote recipe’s read contract and account before returning data.
+* Bind a handoff step with `"handoffs":{"compare":["node","compare.mjs"]}`. Only configure trusted, repeatable local commands. The CLI sends the step inputs as JSON on stdin and reads one JSON value from stdout. It runs in the preset’s directory.
+* Enable a text-only ChatGPT step with `"agentSteps":{"summarize":"gpt-6.2-sol"}`. The browser checks the step’s model-sharing settings. Attachments require interactive review.
+* To preauthorize a write, map its step ID in `approvedWrites` to the exact workflow revision from the run record. An uncertain write always waits for verification. With no write approvals the CLI pauses at each write.
+* Set `reviewOpeners` to a mapping from bridge profile ID to a browser argument list, such as `["/usr/bin/google-chrome","--profile-directory=Profile 2"]`. The CLI appends the saved review URL and opens it once on a new sign-in request. Use `workflow open` to reopen it manually. The notification repeats hourly while the action remains pending. Set `profileLaunchers` by profile selector to start a disconnected browser profile.
+* The runner stores its checkpoint and latest completed result under `$XDG_STATE_HOME/browser-recipes/workflows`. `workflow status` works offline. After reviewing a failed or interrupted run, `--new-run` starts a fresh invocation. A preset may list transient error codes in `retryReadErrorCodes` to retry them in a read-only workflow whose local handoffs are repeatable.
+
+For Linux user scheduling, install the two templates from `bridge/systemd` in `~/.config/systemd/user`, run `systemctl --user daemon-reload`, and enable `browser-recipes-workflow@example.timer`. The template uses `~/.local/bin/browser-recipes` and a preset named after the workflow. It checks pending work every minute and starts a fresh run every `intervalMinutes` (default 30). Completed output goes to the private result file. Use `systemctl --user disable --now browser-recipes-workflow@example.timer` to stop scheduling.

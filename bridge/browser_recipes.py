@@ -2,6 +2,7 @@
 """Native messaging host and local CLI for Browser Recipes."""
 
 import argparse
+from contextlib import ExitStack
 import base64
 import binascii
 import json
@@ -18,10 +19,10 @@ import time
 import uuid
 
 
-from bridge_transport import WINDOWS, client_stream, connect, listen, packaged, private_directory
+from bridge_transport import WINDOWS, client_stream, connect, connected_profiles, label_profile, listen, packaged, private_directory, select_profile
 
 HOST = "org.openhorizonlabs.tab_recipes"
-COMMANDS = ("accounts.list", "accounts.label", "community.review", "community.install", "runs.agentReview", "runs.agent", "definitions.list", "runs.start", "runs.list", "runs.get", "runs.resume", "runs.cancel", "runs.forget", "catalog", "tabs", "run", "dev.inspect", "dev.test", "dev.failures")
+COMMANDS = ("accounts.list", "accounts.label", "community.review", "community.install", "runs.checkConnection", "runs.notify", "runs.agentReview", "runs.agent", "definitions.list", "recipes.update", "workflows.install", "runs.start", "runs.list", "runs.get", "runs.resume", "runs.cancel", "runs.forget", "catalog", "tabs", "run", "dev.inspect", "dev.test", "dev.failures")
 HEADER = struct.Struct("=I")
 MAX_MESSAGE = 1024 * 1024
 MAX_FRAME = MAX_MESSAGE + HEADER.size
@@ -174,33 +175,65 @@ def serve():
     responses = queue.Queue(maxsize=4)
     command_lock = threading.Lock()
     client_slots = threading.BoundedSemaphore(8)
-    with listen() as accept:
-        def handle_client(client):
-            try:
-                with client, client_stream(client, 5, MAX_FRAME) as stream:
-                    relay(stream, responses, sys.stdout.buffer, command_lock)
-            except (OSError, ValueError, EOFError):
-                pass
-            finally:
-                client_slots.release()
+    registrations = queue.Queue()
 
-        def accept_clients():
-            while True:
-                try:
-                    client = accept()
-                except OSError:
-                    return
-                if client_slots.acquire(blocking=False):
-                    threading.Thread(target=handle_client, args=(client,), daemon=True).start()
-                else:
-                    client.close()
-
-        threading.Thread(target=accept_clients, daemon=True).start()
+    def read_browser():
+        first_frame = True
         try:
             while True:
-                responses.put(receive(sys.stdin.buffer))
-        except EOFError:
+                frame = receive(sys.stdin.buffer)
+                if first_frame and set(frame) == {"profile"}:
+                    profile = frame["profile"]
+                    if not isinstance(profile, str) or not re.fullmatch(r"[0-9a-f]{32}", profile):
+                        raise ValueError("Invalid browser profile registration")
+                    registrations.put(profile)
+                else:
+                    responses.put(frame)
+                first_frame = False
+        except (EOFError, ValueError, OSError):
+            registrations.put(None)
+
+    def handle_client(client):
+        try:
+            with client, client_stream(client, 5, MAX_FRAME) as stream:
+                relay(stream, responses, sys.stdout.buffer, command_lock)
+        except (OSError, ValueError, EOFError):
             pass
+        finally:
+            client_slots.release()
+
+    def accept_clients(accept):
+        while True:
+            try:
+                client = accept()
+            except (OSError, ValueError):
+                return
+            if client_slots.acquire(blocking=False):
+                threading.Thread(target=handle_client, args=(client,), daemon=True).start()
+            else:
+                client.close()
+
+    def start_clients(accept):
+        threading.Thread(target=accept_clients, args=(accept,), daemon=True).start()
+
+    threading.Thread(target=read_browser, daemon=True).start()
+    try:
+        profile = registrations.get(timeout=0.6)
+    except queue.Empty:
+        # Legacy extensions wait for a request. A late registration from a new
+        # extension still moves to its own endpoint, even if the default is busy.
+        with ExitStack() as legacy:
+            try:
+                accept = legacy.enter_context(listen())
+            except RuntimeError:
+                pass
+            else:
+                start_clients(accept)
+            profile = registrations.get()
+    if profile is not None:
+        with listen(profile) as accept:
+            start_clients(accept)
+            registrations.get()  # End of the native messaging stream.
 
 
 MAC_HOST_PATHS = {
@@ -291,16 +324,53 @@ def write_registration(target, browser):
     return path
 
 
-def invoke(command, args):
+def invoke(command, args, profile="default"):
     arguments = json.loads(sys.stdin.buffer.read().decode("utf-8-sig") if args == "-" else args)
     if not isinstance(arguments, dict):
         raise ValueError("Command arguments must be a JSON object")
     request = {"id": uuid.uuid4().hex, "command": command, "args": arguments}
     timeout = (PLAN_TIMEOUT if command == "runs.agent" else COMMAND_TIMEOUT) + 5
-    with connect(timeout, MAX_FRAME) as stream:
+    with connect(timeout, MAX_FRAME, profile) as stream:
         send(stream, request)
         return read_response(stream, request["id"])
 
+
+
+def legacy_account_read(request, call):
+    """Use the original explicit-tab protocol only for reads pinned to the selected identity."""
+    adapter, label = request.get("adapterId"), request.get("account")
+    if not all(isinstance(x, str) and x for x in (adapter, label, request.get("recipeId"))):
+        return None
+
+    def binding():
+        accounts = call("accounts.list", "{}").get("result", [])
+        for item in accounts:
+            if item["adapterId"] == adapter:
+                return next((a["identity"] for a in item["accounts"]
+                             if a["label"] == label and a["identity"] == item.get("expectedAccount")), None)
+        return None
+
+    identity = binding()
+    if not identity:
+        return None
+    definitions = call("definitions.list", "{}").get("result", {})
+    if not any(r["adapterId"] == adapter and r["id"] == request["recipeId"] and
+               r["contract"]["effect"] == "read" for r in definitions.get("recipes", [])):
+        return None
+    tabs = call("tabs", "{}").get("result", [])
+    for tab in tabs:
+        if adapter not in tab["adapterIds"]:
+            continue
+        # The extension's explicit-tab protocol verifies its pinned identity in each DOM step.
+        args = {k: v for k, v in request.items() if k != "account"}
+        reply = call("run", json.dumps({**args, "tabId": tab["tabId"]}))
+        if reply.get("error", {}).get("code") in ("ACCOUNT_CHANGED", "ACCOUNT_UNAVAILABLE",
+                                                   "ORIGIN_CHANGED", "PATH_NOT_ALLOWED", "ACTIVE_TAB"):
+            continue
+        if not reply.get("error") and binding() != identity:
+            raise ValueError("Account binding changed during the recipe read.")
+        return reply
+    return None
 
 
 def assignments(pairs):
@@ -404,14 +474,21 @@ def run_cli():
         return 0
 
     parser = argparse.ArgumentParser(description="Control Browser Recipes through its local browser bridge")
+    parser.add_argument("--profile", help="Connected profile ID or name")
     subcommands = parser.add_subparsers(dest="command", required=True)
+    subcommands.add_parser("profiles", help="List connected profiles")
+    label = subcommands.add_parser("profiles.label", help="Name a connected profile")
+    label.add_argument("name")
     registration = subcommands.add_parser("install")
     registration.add_argument("extension_id")
     registration.add_argument("--browser", choices=supported_browsers(), default="chrome")
     for command in COMMANDS:
         subcommand = subcommands.add_parser(command)
-        subcommand.add_argument("args", nargs="?", default=None if command == "run" else "{}",
+        subcommand.add_argument("args", nargs="?", default=None if command in ("run", "recipes.update") else "{}",
                                 help="JSON request, or - to read the request from stdin")
+        if command == "recipes.update":
+            subcommand.add_argument("--adapter", metavar="ID")
+            subcommand.add_argument("--file", metavar="PATH", help="Recipe JSON file, or - for stdin")
         if command == "run":
             subcommand.add_argument("--adapter", metavar="ID")
             subcommand.add_argument("--account", metavar="LABEL")
@@ -420,7 +497,17 @@ def run_cli():
             inputs.add_argument("--inputs", metavar="JSON", help="Recipe inputs as a JSON object")
             inputs.add_argument("--input", action="append", metavar="NAME=VALUE", help="Repeat for string inputs")
     workflows = subcommands.add_parser("workflow")
-    preview = workflows.add_subparsers(dest="operation", required=True).add_parser("preview")
+    operations = workflows.add_subparsers(dest="operation", required=True)
+    run = operations.add_parser("run", help="Start or resume a saved workflow invocation")
+    run.add_argument("workflow_id")
+    run.add_argument("--preset", required=True, type=Path, help="Private JSON preset path")
+    run.add_argument("--if-due", action="store_true", help="Resume pending work or start when the preset interval elapses")
+    run.add_argument("--new-run", action="store_true", help="Start again after reviewing a failed or interrupted run")
+    for operation in ("status", "open"):
+        command = operations.add_parser(operation)
+        command.add_argument("workflow_id")
+        command.add_argument("--preset", required=True, type=Path)
+    preview = operations.add_parser("preview")
     preview.add_argument("workflow_id")
     preview.add_argument("--account", action="append", default=[], metavar="ROLE=LABEL")
     preview.add_argument("--input", action="append", default=[], metavar="NAME=VALUE")
@@ -431,11 +518,53 @@ def run_cli():
         print(install(options.extension_id, options.browser))
         return 0
 
+    if options.command == "profiles":
+        print(json.dumps(connected_profiles(), indent=2))
+        return 0
+    if options.command == "recipes.update":
+        if options.adapter is not None or options.file is not None:
+            if not options.adapter or not options.file or options.args is not None:
+                parser.error("Provide --adapter and --file together, or pass a single JSON request.")
+            contents = (sys.stdin.buffer.read().decode("utf-8-sig") if options.file == "-"
+                        else Path(options.file).read_text(encoding="utf-8-sig"))
+            options.args = json.dumps({"adapterId": options.adapter, "recipe": json.loads(contents)})
+        elif options.args is None:
+            parser.error("Provide --adapter and --file, or pass a JSON request.")
+
+    selector = options.profile
+    if not selector and options.command == "run" and options.account:
+        profiles = connected_profiles()
+        if len(profiles) > 1:
+            matches = []
+            for info in profiles:
+                response = invoke("accounts.list", "{}", info["id"])
+                if "error" in response:
+                    raise ValueError("Could not inspect all profile labels. Choose --profile explicitly.")
+                if any(a["adapterId"] == options.adapter and any(b["label"] == options.account for b in a["accounts"])
+                       for a in response["result"]):
+                    matches.append(info["id"])
+            if len(matches) != 1:
+                raise ValueError("Account label did not select one connected profile. Choose --profile explicitly.")
+            selector = matches[0]
+    if options.command == "workflow" and options.operation in ("run", "open", "status"):
+        from workflow_runner import run_preset
+        result = run_preset(options.workflow_id, options.preset, selector, invoke, options.operation, getattr(options, "new_run", False), getattr(options, "if_due", False))
+        print(json.dumps(result, indent=2))
+        return 1 if result.get("status") in ("failed","interrupted","cancelled") else 0
+    profile = select_profile(selector)
+    if options.command == "profiles.label":
+        label_profile(profile, options.name)
+        print(json.dumps({"id": profile, "name": options.name}))
+        return 0
     if options.command == "workflow":
-        response = workflow_preview(options, invoke)
+        response = workflow_preview(options, lambda command, args: invoke(command, args, profile))
     else:
         args = recipe_arguments(options, parser) if options.command == "run" else options.args
-        response = invoke(options.command, args)
+        response = None
+        if options.command == "run" and options.account and profile == "default":
+            response = legacy_account_read(json.loads(args), lambda cmd, data: invoke(cmd, data, profile))
+        if response is None:
+            response = invoke(options.command, args, profile)
     if "error" in response:
         print(json.dumps({k: v for k, v in response.items() if k in ("error", "runId")}, indent=2))
         return 1
