@@ -27,6 +27,11 @@ const server = createServer((request, response) => {
       '<li class="report-tile">Create Expense Report</li>';
     response.end('<main role="main"><h1 class="sapcnqr-toolbar__title">Manage Expenses</h1>' +
       '<section class="active-reports"><ul class="report-tiles-container">' + cards + '</ul></section></main>');
+  } else if (request.url === '/nui/invoice/list/myinvoices') {
+    response.end('<main id="cnqr-app-content"><h1>My Invoices</h1>' +
+      '<button id="invoiceSubViewDropdown" onclick="this.nextElementSibling.hidden=false">Unsubmitted Invoices</button>' +
+      '<li class="sapcnqr-menu-item" hidden><span role="menuitem" onclick="document.getElementById(&quot;invoiceSubViewDropdown&quot;).textContent=this.textContent;this.parentElement.hidden=true">All My Invoices</span></li>' +
+      '<div class="invoiceGrid">No Invoices</div></main>');
   } else response.end(fixture);
 });
 server.listen(0, '127.0.0.1');
@@ -96,6 +101,8 @@ try {
   const fields = { date: '11/20/2026', purpose: 'Example business travel' };
   const state = () => target.evaluate(() => window.fixtureState);
 
+  await run('show-all-my-invoices');
+  assert.deepEqual(await run('read-invoice-queue'), {view:'All My Invoices', invoices:'No Invoices'});
   assert.equal((await run('first-expense-report-summary')).summary, 'Example travel');
   const reports = (await run('list-active-reports')).reports;
   assert.equal(reports.length,2);
