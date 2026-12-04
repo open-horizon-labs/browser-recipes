@@ -64,10 +64,10 @@ export function validateWorkflowAction(tag, context, answer) {
       if (tag === 'edit-inputs') checkedFields(context.spec, proposed);
       return proposed;
     }
-    case 'agent':
     case 'remote-read':
       if (!record(answer.value)) throw invalid('Provide the remote recipe outputs.');
       break;
+    case 'agent':
       if (!Object.hasOwn(answer, 'value') || answer.value === undefined) throw invalid('Provide a JSON result for the reviewed agent step.');
       break;
     case 'handoff':
