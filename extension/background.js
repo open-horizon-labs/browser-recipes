@@ -1,3 +1,4 @@
+import {focusPending} from './run-focus.js';
 import {bindingKey,adapterGranted} from './scope.js';
 import {namedAccounts,setAccountLabel} from './accounts.js';
 import { developerObserver } from './dev-observer.js';
@@ -107,6 +108,7 @@ async function terminalRequest(command,args) {
     if (command === 'accounts.label') throw new RecipeError('ACCOUNT_NOT_CONFIGURED','Choose an approved adapter with an account identity.');
     return available;
   }
+  if (command === 'runs.focus') return focusPending(chrome,runService,args);
   if (command === 'runs.notify') {
     const run = await runService('runs.get',{runId:args.runId},'terminal');
     if (run.status !== 'waiting' || run.pending.id !== args.actionId) return {shown:false};
@@ -247,13 +249,5 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 
 chrome.notifications.onClicked.addListener(async notification => {
   const [kind,runId,actionId] = notification.split('/');
-  if (kind !== 'review') return;
-  const run = await runService('runs.get',{runId},'browser');
-  if (run.pending?.id !== actionId) return;
-  const review = await chrome.tabs.create({url:chrome.runtime.getURL('runs.html')+'#'+runId});
-  if (['auth','account-review','open-app'].includes(run.pending.tag)) {
-    await runService('runs.open',{runId,actionId},'browser');
-  } else if (Number.isInteger(review.windowId)) {
-    await chrome.windows.update(review.windowId,{focused:true});
-  }
+  if (kind === 'review') await focusPending(chrome,runService,{runId,actionId});
 });

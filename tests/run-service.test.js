@@ -34,7 +34,7 @@ function storage(initial = {}) {
   };
 }
 
-function harness(url = app) {
+function harness(url = app, installed = bundle) {
   const tabs = new Map([[44, { id: 44, url, active: false, windowId: 2 }]]);
   const browser = {
     storage: { local: storage({ approvedOrigins: [app] }), session: storage() },
@@ -49,7 +49,7 @@ function harness(url = app) {
   };
   const calls = [];
   const options = {
-    browser, loadBundle: async () => bundle,
+    browser, loadBundle: async () => installed,
     dispatch: async (command, args) => {
       assert.equal(command, 'run');
       assert.equal(args.tabId, 44);
@@ -116,6 +116,28 @@ test('authentication acknowledgments recheck the real app tab and do not run on 
   assert.deepEqual(calls, ['inspect']);
 });
 
+test('an unreadable workflow account pauses on the affected tab until it can be verified', async () => {
+  const installed = { ...bundle, adapters: [{ ...adapter, identity: { selector: '.account' } }] };
+  const { freshWorker, calls, browser } = harness(app, installed);
+  const identity = 'approved@example.test';
+  await browser.storage.local.set({ ['account:' + app + '::app']: identity });
+  let result = { ok: false };
+  browser.scripting = { executeScript: async () => [{ result }] };
+  const service = freshWorker();
+  const run = await service('runs.start', { kind: 'workflow', workflowId: 'review-and-apply' }, 'browser');
+  assert.equal(run.pending.tag, 'account-review');
+  assert.equal(run.pending.tabId, 44);
+  assert.match(run.pending.label, /Open App/);
+  const check = () => service('runs.checkConnection', { runId: run.runId, actionId: run.pending.id });
+  assert.deepEqual((await check()).pending, run.pending);
+  result = { ok: true, value: 'other@example.test' };
+  assert.deepEqual((await check()).pending, run.pending);
+  assert.deepEqual(calls, []);
+  result = { ok: true, value: identity };
+  assert.equal((await check()).pending.tag, 'handoff');
+  assert.deepEqual(calls, ['inspect']);
+});
+
 test('standalone recipe review runs with revised inputs and retains original outputs when requested', async () => {
   const { freshWorker, calls } = harness();
   let service = freshWorker();
@@ -156,5 +178,23 @@ test('connection checks leave a blocked action alone and stop at the next human 
   const write = await service('runs.resume',{runId:run.runId,actionId:next.pending.id,answer:{}});
   assert.equal(write.pending.tag,'write');
   assert.deepEqual((await check(write.pending.id)).pending,write.pending);
+  assert.deepEqual(calls,['inspect']);
+});
+
+test('a returning login tab can request background focus and continue the original run',async () => {
+  const installed={...bundle,adapters:[{...adapter,backgroundOnly:true}]};
+  const {freshWorker,calls,tabs}=harness(signIn,installed);
+  const service=freshWorker();
+  const run=await service('runs.start',{kind:'workflow',workflowId:'review-and-apply',tabs:{target:44}});
+  const check=actionId=>service('runs.checkConnection',{runId:run.runId,actionId});
+  tabs.get(44).active=true;
+  assert.equal((await check(run.pending.id)).pending.id,run.pending.id);
+  tabs.get(44).url=app;
+  const returned=await check(run.pending.id);
+  assert.equal(returned.pending.tag,'background-tab');
+  assert.equal((await check(returned.pending.id)).pending.id,returned.pending.id);
+  assert.deepEqual(calls,[]);
+  tabs.get(44).active=false;
+  assert.equal((await check(returned.pending.id)).pending.tag,'handoff');
   assert.deepEqual(calls,['inspect']);
 });

@@ -67,3 +67,21 @@ class WorkflowInvocation(unittest.TestCase):
         self.assertEqual(self.run_job()['pending'],'uncertain-write')
         self.assertNotIn('runs.resume',self.commands)
         self.assertNotIn('runs.agent',self.commands)
+
+
+    def test_focus_and_resume_without_desktop_notifications(self):
+        config = json.loads(self.preset.read_text())
+        config.update(focusOnAttention=True, notify=False)
+        self.preset.write_text(json.dumps(config))
+        def invoke(cmd, raw, profile):
+            response = self.invoke(cmd, raw, profile)
+            pending = response['result'].get('pending')
+            if pending:
+                pending['reviewUrl'] = 'chrome-extension://example/runs.html#' + json.loads(raw)['runId']
+            return response
+        for _ in range(2):
+            run_preset('example', self.preset, None, invoke)
+        self.assertEqual(self.commands.count('runs.focus'), 1)
+        self.assertNotIn('runs.notify', self.commands)
+        self.ready = True
+        self.assertEqual(run_preset('example', self.preset, None, invoke)['status'], 'completed')

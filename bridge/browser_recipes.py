@@ -22,7 +22,7 @@ import uuid
 from bridge_transport import WINDOWS, client_stream, connect, connected_profiles, label_profile, listen, packaged, private_directory, select_profile
 
 HOST = "org.openhorizonlabs.tab_recipes"
-COMMANDS = ("accounts.list", "accounts.label", "community.review", "community.install", "runs.checkConnection", "runs.notify", "runs.agentReview", "runs.agent", "definitions.list", "recipes.update", "workflows.install", "runs.start", "runs.list", "runs.get", "runs.resume", "runs.cancel", "runs.forget", "catalog", "tabs", "run", "dev.inspect", "dev.test", "dev.failures")
+COMMANDS = ("accounts.list", "accounts.label", "community.review", "community.install", "runs.checkConnection", "runs.focus", "runs.notify", "runs.agentReview", "runs.agent", "definitions.list", "recipes.update", "workflows.install", "runs.start", "runs.list", "runs.get", "runs.resume", "runs.cancel", "runs.forget", "catalog", "tabs", "run", "dev.inspect", "dev.test", "dev.failures")
 HEADER = struct.Struct("=I")
 MAX_MESSAGE = 1024 * 1024
 MAX_FRAME = MAX_MESSAGE + HEADER.size

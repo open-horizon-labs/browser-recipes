@@ -448,11 +448,17 @@ export function createRunService({browser,loadBundle,dispatch,allowModel,allowRe
         const definition = bound ? {adapterId:bound} : def.workflow?.tabs[role] ?? {adapterId:def.adapter.id};
         try {
           const connection = await runConnection(data,def,role,definition);
-          if (connection.needsAccountReview || connection.needsBackground || connection.needsAuth || connection.missingTab) return run;
+          if (connection.needsAccountReview || connection.needsAuth || connection.missingTab ||
+              (connection.needsBackground && tag === 'background-tab')) return run;
+          // Once the app regains the tab, drive can issue its background-only checkpoint.
           data.tabs[role] = connection.tabId;
         } catch (error) {
-          if (['ACCOUNT_CHANGED','ACCOUNT_UNAVAILABLE','ACTIVE_TAB','TAB_REQUIRED','ORIGIN_CHANGED','FRAME_UNAVAILABLE'].includes(error.code)) return run;
-          throw error;
+          if (error.code === 'ACTIVE_TAB') {
+            if (tag === 'background-tab') return run;
+          } else {
+            if (['ACCOUNT_CHANGED','ACCOUNT_UNAVAILABLE','TAB_REQUIRED','ORIGIN_CHANGED','FRAME_UNAVAILABLE'].includes(error.code)) return run;
+            throw error;
+          }
         }
       }
       if (!connectionTags.has(tag) && tag !== 'interrupt-check') {

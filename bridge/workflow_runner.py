@@ -42,7 +42,15 @@ def state_path(preset, workflow, profile):
     return root / (key + ".json")
 
 
-def open_review(config, pending):
+def open_review(config, pending, invoke):
+    request = {key: pending[key] for key in ("runId", "actionId")}
+    profile = connected_profile(config, pending["profile"])
+    reply = invoke("runs.focus", json.dumps(request), profile)
+    if "error" not in reply:
+        return
+    # Older native hosts and extensions have only the review page launcher.
+    if reply["error"].get("code") not in ("UNKNOWN_COMMAND", "INVALID_REQUEST", "INVALID_COMMAND", "UNSUPPORTED_COMMAND"):
+        raise ValueError(reply["error"]["message"])
     link = pending.get("reviewUrl", "")
     url = urlparse(link)
     if url.scheme != "chrome-extension" or url.path != "/runs.html" or url.fragment != pending["runId"]:
@@ -94,7 +102,7 @@ def run_preset(workflow, preset, selector, invoke, operation="run", new_run=Fals
             pending = state.get("attention")
             if state["status"] != "waiting" or not pending:
                 raise ValueError("This preset has no pending review.")
-            open_review(config, pending)
+            open_review(config, pending, invoke)
         return state
     digest = hashlib.sha256(raw).hexdigest()
 
@@ -184,9 +192,12 @@ def run_preset(workflow, preset, selector, invoke, operation="run", new_run=Fals
                 first = state.get("attention", {}).get("actionId") != action["id"]
                 state.update(attention=pending, status="waiting")
                 save(path, state)
+                if (pending.get("reviewUrl") and config.get("focusOnAttention", target in config.get("reviewOpeners", {}))
+                        and state.get("focusedAction") != action["id"]):
+                    open_review(config, pending, invoke)
+                    state["focusedAction"] = action["id"]
+                    save(path, state)
                 if config.get("notify", True) and (first or time.time()-state.get("notifiedAt", 0)>=3600):
-                    if first and pending.get("reviewUrl") and target in config.get("reviewOpeners", {}):
-                        open_review(config, pending)
                     call(target, "runs.notify", **ids)
                     state["notifiedAt"] = time.time()
                     save(path, state)
