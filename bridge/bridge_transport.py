@@ -1,9 +1,11 @@
 """Local, account-scoped transport for the extension host and CLI."""
 
 from contextlib import contextmanager
+import base64
 import hashlib
 import os
 from pathlib import Path
+import re
 import socket
 import stat
 import sys
@@ -62,6 +64,64 @@ def exclusive_lock(path, wait=False):
         yield
 
 
+def profile_directory(profile):
+    root = private_directory()
+    if profile == "default":
+        return root
+    if not re.fullmatch("[a-f0-9]{32}", profile):
+        raise ValueError("Invalid profile ID.")
+    path = root / ("p-" + profile)
+    path.mkdir(mode=0o700, exist_ok=True)
+    return path
+
+
+def connected_profiles():
+    root = private_directory()
+    profiles = []
+    for path in [root, *sorted(root.glob("p-*"))]:
+        if path != root and not re.fullmatch(r"p-[a-f0-9]{32}", path.name):
+            continue
+        lock = path / "host.lock"
+        if not lock.exists():
+            continue
+        # The kernel releases this lock even if the browser or host crashes.
+        try:
+            with exclusive_lock(lock):
+                continue
+        except RuntimeError:
+            alias = path / "profile-name"
+            profiles.append({"id": "default" if path == root else path.name[2:],
+                             "name": alias.read_text("utf-8") if alias.exists() else None})
+    return profiles
+
+
+def select_profile(selector):
+    profiles = connected_profiles()
+    if selector:
+        matches = [p for p in profiles if selector in (p["id"], p["name"])]
+        if len(matches) != 1:
+            raise ValueError("Choose a connected profile from 'browser-recipes profiles'.")
+        return matches[0]["id"]
+    if len(profiles) > 1:
+        raise ValueError("Multiple browser profiles connected. Choose one with --profile.")
+    return profiles[0]["id"] if profiles else "default"
+
+
+def label_profile(selector, name):
+    if not re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{0,39}", name) or name == "default" or re.fullmatch(r"[a-f0-9]{32}", name):
+        raise ValueError("Use a unique profile name of up to 40 letters, digits, underscores, or hyphens.")
+    with exclusive_lock(private_directory() / "labels.lock", wait=True):
+        selected = profile_directory(select_profile(selector))
+        other_aliases = [private_directory() / "profile-name", *private_directory().glob("p-*/profile-name")]
+        if any(p.parent != selected and p.is_file() and p.read_text("utf-8") == name for p in other_aliases):
+            raise ValueError("Another browser profile already uses that name.")
+        if selected == private_directory():
+            raise ValueError("Update the extension and native host before naming a legacy profile.")
+        with tempfile.NamedTemporaryFile(mode="w", dir=selected, delete=False) as tmp:
+            tmp.write(name)
+        Path(tmp.name).replace(selected / "profile-name")
+
+
 def pipe_settings(directory):
     # LocalAppData inherits the desktop account's Windows profile permissions.
     path = directory / "pipe.key"
@@ -102,9 +162,17 @@ class PipeStream:
         pass
 
 
+def socket_path(directory, profile):
+    if profile == "default":
+        return directory / "bridge.sock"
+    # Unix socket addresses are short, especially in macOS temporary directories.
+    name = base64.urlsafe_b64encode(bytes.fromhex(profile)).decode("ascii").rstrip("=")
+    return directory.parent / ("b-" + name)
+
+
 @contextmanager
-def listen():
-    directory = private_directory()
+def listen(profile="default"):
+    directory = profile_directory(profile)
     with exclusive_lock(directory / "host.lock"):
         if WINDOWS:
             from multiprocessing.connection import AuthenticationError, Listener
@@ -117,7 +185,7 @@ def listen():
                             continue
                 yield accept
         else:
-            path = directory / "bridge.sock"
+            path = socket_path(directory, profile)
             path.unlink(missing_ok=True)
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
                 listener.bind(str(path))
@@ -140,8 +208,8 @@ def client_stream(client, timeout, max_frame):
 
 
 @contextmanager
-def connect(timeout, max_frame):
-    directory = private_directory()
+def connect(timeout, max_frame, profile="default"):
+    directory = profile_directory(profile)
     try:
         if WINDOWS:
             from multiprocessing.connection import Client
@@ -150,7 +218,7 @@ def connect(timeout, max_frame):
             client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             try:
                 client.settimeout(timeout)
-                client.connect(str(directory / "bridge.sock"))
+                client.connect(str(socket_path(directory, profile)))
             except BaseException:
                 client.close()
                 raise

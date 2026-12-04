@@ -180,3 +180,21 @@ test('connection checks leave a blocked action alone and stop at the next human 
   assert.deepEqual((await check(write.pending.id)).pending,write.pending);
   assert.deepEqual(calls,['inspect']);
 });
+
+test('a returning login tab can request background focus and continue the original run',async () => {
+  const installed={...bundle,adapters:[{...adapter,backgroundOnly:true}]};
+  const {freshWorker,calls,tabs}=harness(signIn,installed);
+  const service=freshWorker();
+  const run=await service('runs.start',{kind:'workflow',workflowId:'review-and-apply',tabs:{target:44}});
+  const check=actionId=>service('runs.checkConnection',{runId:run.runId,actionId});
+  tabs.get(44).active=true;
+  assert.equal((await check(run.pending.id)).pending.id,run.pending.id);
+  tabs.get(44).url=app;
+  const returned=await check(run.pending.id);
+  assert.equal(returned.pending.tag,'background-tab');
+  assert.equal((await check(returned.pending.id)).pending.id,returned.pending.id);
+  assert.deepEqual(calls,[]);
+  tabs.get(44).active=false;
+  assert.equal((await check(returned.pending.id)).pending.tag,'handoff');
+  assert.deepEqual(calls,['inspect']);
+});

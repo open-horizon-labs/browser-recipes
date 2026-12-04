@@ -64,6 +64,9 @@ export function validateWorkflowAction(tag, context, answer) {
       if (tag === 'edit-inputs') checkedFields(context.spec, proposed);
       return proposed;
     }
+    case 'remote-read':
+      if (!record(answer.value)) throw invalid('Provide the remote recipe outputs.');
+      break;
     case 'agent':
       if (!Object.hasOwn(answer, 'value') || answer.value === undefined) throw invalid('Provide a JSON result for the reviewed agent step.');
       break;
@@ -199,7 +202,7 @@ async function driveWrites({ step, inputs, fields, spec, tabId, state, ask, save
  */
 export async function driveWorkflow({
   workflow, tabs, results = new Map(), executeRecipe, requestAction, checkpoint, initialInputs = {}, executeConnector = runConnector,
-  reviewRecipes = false, recipeInputs = {},
+  reviewRecipes = false, recipeInputs = {}, remoteRoles = [],
 }) {
   for (const step of workflow.steps) {
     const prior = results.get(step.id);
@@ -207,7 +210,7 @@ export async function driveWorkflow({
     const references = workflowInputs(step, results);
     const inputs = step.op === 'recipe' ? { ...references, ...lookup(recipeInputs, step.id) } : references;
     const tabId = step.tab ? lookup(tabs, step.tab) : undefined;
-    if (step.tab && !Number.isSafeInteger(tabId)) throw invalid('Bind an open tab to ' + step.tab + '.');
+    if (step.tab && !remoteRoles.includes(step.tab) && !Number.isSafeInteger(tabId)) throw invalid('Bind an open tab to ' + step.tab + '.');
     const ask = async (tag, context, suffix = []) => {
       const answer = await requestAction(step, tag, { ...context, id: [step.id, tag, ...suffix].join(':') });
       const proposed = validateWorkflowAction(tag, context, answer);

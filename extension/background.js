@@ -1,10 +1,11 @@
+import {focusPending} from './run-focus.js';
 import {bindingKey,adapterGranted} from './scope.js';
 import {namedAccounts,setAccountLabel} from './accounts.js';
 import { developerObserver } from './dev-observer.js';
 import { createDispatcher, safeError } from './runtime.js';
 import { nativeResponseFrames } from './native-response.js';
-import {fetchCommunity,communitySelection,loadIncluded,refreshIncluded} from './community.js';
-import {mergeDefinitions,updateDefinitions} from './library.js';
+import {fetchCommunity,communitySelection} from './community.js';
+import {mergeDefinitions,replaceInstalledRecipe,updateDefinitions} from './library.js';
 import {bundled} from './settings.js';
 import { RecipeError, originOf, recipeContract } from './schema.js';
 import {createRunService} from './run-service.js';
@@ -45,6 +46,11 @@ async function manageBridge() {
   if (nativePort) return;
 
   bridgeStatus = 'Connecting';
+  let {bridgeProfileId} = await chrome.storage.local.get('bridgeProfileId');
+  if (!/^[a-f0-9]{32}$/.test(bridgeProfileId)) {
+    bridgeProfileId = crypto.randomUUID().replaceAll('-','');
+    await chrome.storage.local.set({bridgeProfileId});
+  }
   const port = chrome.runtime.connectNative(nativeHost);
   nativePort = port;
   port.onDisconnect.addListener(() => {
@@ -58,6 +64,7 @@ async function manageBridge() {
     bridgeStatus = 'Connected';
     void reply(port, message);
   });
+  port.postMessage({profile:bridgeProfileId});
   bridgeStatus = 'Bridge open';
 }
 
@@ -101,6 +108,28 @@ async function terminalRequest(command,args) {
     if (command === 'accounts.label') throw new RecipeError('ACCOUNT_NOT_CONFIGURED','Choose an approved adapter with an account identity.');
     return available;
   }
+  if (command === 'runs.focus') return focusPending(chrome,runService,args);
+  if (command === 'runs.notify') {
+    const run = await runService('runs.get',{runId:args.runId},'terminal');
+    if (run.status !== 'waiting' || run.pending.id !== args.actionId) return {shown:false};
+    const notification = 'review/'+run.runId+'/'+run.pending.id;
+    await chrome.notifications.create(notification,{type:'basic',iconUrl:'icons/icon-128.png',
+      title:'Browser Recipes · '+run.title,message:run.pending.label || 'Review the pending action.'});
+    return {shown:true};
+  }
+  if (command === 'runs.checkConnection') return runService(command,args,'terminal');
+  if (command === 'workflows.install') {
+    const {bridgeEnabled} = await chrome.storage.local.get('bridgeEnabled');
+    if (!bridgeEnabled) throw new RecipeError('TERMINAL_DISABLED','Enable terminal access in Settings.');
+    await updateDefinitions(await bundled,local => mergeDefinitions(local,{adapters:[],workflows:[args.workflow]}),async () => {});
+    return {workflowId:args.workflow.id};
+  }
+  if (command === 'recipes.update') {
+    const {bridgeEnabled} = await chrome.storage.local.get('bridgeEnabled');
+    if (bridgeEnabled !== true) throw new RecipeError('TERMINAL_DISABLED','Enable terminal access in Settings.');
+    await updateDefinitions(await bundled,local => replaceInstalledRecipe(local,args),async () => {});
+    return {adapterId:args.adapterId,recipeId:args.recipe.id};
+  }
   if (command === 'community.review' || command === 'community.install') return communityWorkflow(command,args);
   if (publicCommands.has(command) || command === 'runs.agentReview' || command === 'runs.agent') return runService(command,args,'terminal');
   return dispatch(command,args);
@@ -130,20 +159,7 @@ function refreshBridge() {
 }
 
 chrome.runtime.onStartup.addListener(() => void refreshBridge());
-chrome.runtime.onInstalled.addListener(details => {
-  void refreshBridge();
-  if (details?.reason === 'update') void refreshInstalledIncluded();
-});
-
-// After an update, installed copies of included recipes move to this version's (see refreshIncluded).
-async function refreshInstalledIncluded() {
-  try {
-    const included = await loadIncluded();
-    await updateDefinitions(await bundled, local => refreshIncluded(local, included), async () => {});
-  } catch {
-    // The installed copies keep working as they were; Settings can install the included versions again.
-  }
-}
+chrome.runtime.onInstalled.addListener(() => void refreshBridge());
 chrome.alarms.onAlarm.addListener(alarm => {
   if (alarm.name === 'native-bridge') void refreshBridge();
 });
@@ -229,4 +245,9 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
   }
   if (message?.command === 'bridge.status') respond({ status: bridgeStatus });
   return false;
+});
+
+chrome.notifications.onClicked.addListener(async notification => {
+  const [kind,runId,actionId] = notification.split('/');
+  if (kind === 'review') await focusPending(chrome,runService,{runId,actionId});
 });

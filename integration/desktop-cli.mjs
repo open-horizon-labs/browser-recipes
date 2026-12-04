@@ -16,7 +16,7 @@ const cli = process.env.BROWSER_RECIPES_CLI || 'browser-recipes';
 const env = {...process.env, HOME:stage, LOCALAPPDATA:stage, XDG_RUNTIME_DIR:stage};
 const server = createServer((_request,response) => {
   response.setHeader('content-type','text/html');
-  response.end('<h1>Desktop bridge test</h1>');
+  response.end('<h1>Desktop bridge test</h1><h2>Updated bridge test</h2>');
 });
 let browser;
 try {
@@ -43,6 +43,7 @@ try {
   }
   const adapter = {id:'fixture',title:'Fixture',origin,recipes:[
     {id:'title',title:'Read title',steps:[{op:'read',selector:'h1',as:'title'}]},
+    {id:'sibling',title:'Read sibling',steps:[{op:'read',selector:'h1',as:'title'}]},
   ]};
   await worker.evaluate(async adapter => {
     await chrome.storage.local.set({localCatalog:{adapters:[adapter],workflows:[]},approvedOrigins:[adapter.origin],bridgeEnabled:true});
@@ -65,6 +66,38 @@ try {
   assert.ok(tab,'The installed host did not connect to Chromium');
   const reply = JSON.parse(call('run',JSON.stringify({adapterId:'fixture',recipeId:'title',tabId:tab.tabId})));
   assert.equal(reply.outputs.title,'Desktop bridge test');
+  const updated = {...adapter.recipes[0],steps:[{op:'read',selector:'h2',as:'title'}]};
+  const updateFile = path.join(stage,'title.json');
+  await writeFile(updateFile,JSON.stringify(updated));
+  const pageUpdate = await settings.evaluate(args => chrome.runtime.sendMessage({command:'recipes.update',args}),
+    {adapterId:'fixture',recipe:updated});
+  assert.equal(pageUpdate,undefined,'Extension page messages must not have access to the terminal mutation');
+  assert.deepEqual(JSON.parse(call('recipes.update','--adapter','fixture','--file',updateFile)),
+    {adapterId:'fixture',recipeId:'title'});
+  const read = recipeId => JSON.parse(call('run',JSON.stringify({adapterId:'fixture',recipeId,tabId:tab.tabId}))).outputs.title;
+  assert.equal(read('title'),'Updated bridge test');
+  assert.equal(read('sibling'),'Desktop bridge test');
+  const replace = recipe => call('recipes.update',JSON.stringify({adapterId:'fixture',recipe}));
+  assert.throws(() => replace({...updated,id:'unknown'}),err => JSON.parse(err.stdout).error.code === 'RECIPE_NOT_INSTALLED');
+  assert.throws(() => replace({...updated,steps:[{op:'read',target:'missing',as:'title'}]}),
+    err => JSON.parse(err.stdout).error.code === 'INVALID_SCHEMA');
+  assert.equal(read('title'),'Updated bridge test');
+  const wf = {id:'test-focus',title:'Test focus',tabs:{target:{adapterId:'fixture',label:'Fixture'}},
+    steps:[{id:'review',op:'handoff',label:'Check fixture',tags:['review'],tab:'target'}]};
+  call('workflows.install',JSON.stringify({workflow:wf}));
+  const waiting=JSON.parse(call('runs.start',JSON.stringify({kind:'workflow',workflowId:wf.id,tabs:{target:tab.tabId}})));
+  assert.equal(waiting.status,'waiting');
+  const focus=() => JSON.parse(call('runs.focus',JSON.stringify({runId:waiting.runId,actionId:waiting.pending.id})));
+  assert.equal(focus().focused,true);
+  assert.equal(focus().focused,true);
+  const reviews=await worker.evaluate(async id=>(await chrome.tabs.query({})).filter(t=>t.url?.endsWith('runs.html#'+id)),waiting.runId);
+  assert.equal(reviews.length,1);
+  assert.equal(reviews[0].active,true);
+  console.log('PASS native focus activates and reuses the pending review tab');
+  await worker.evaluate(() => chrome.storage.local.set({bridgeEnabled:false}));
+  await settings.evaluate(() => chrome.runtime.sendMessage({command:'bridge.refresh'}));
+  assert.throws(() => replace(adapter.recipes[0]),err => /Bridge disconnected|TERMINAL_DISABLED/.test(err.stderr + err.stdout));
+  console.log('PASS '+process.platform+' CLI updates one installed recipe, rejects invalid replacements, and respects terminal mode');
   console.log('PASS '+process.platform+' installed CLI → native host → Chromium → recipe output');
 } finally {
   await browser?.close();

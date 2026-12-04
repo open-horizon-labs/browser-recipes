@@ -298,3 +298,9 @@ test('a destination field lists the discovered calendars and validates browser a
     assert.deepEqual(writes,supplied === 'Unavailable' ? [] : [supplied ?? 'Team']);
   }
 });
+
+test('agent results can be JSON arrays while remote recipes return named outputs', () => {
+  assert.doesNotThrow(() => validateWorkflowAction('agent', {}, {value: ['review']}));
+  assert.throws(() => validateWorkflowAction('remote-read', {}, {value: ['review']}));
+  assert.doesNotThrow(() => validateWorkflowAction('remote-read', {}, {value: {events: []}}));
+});
